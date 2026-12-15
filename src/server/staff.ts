@@ -56,7 +56,7 @@ function publicStaff(uid: string, raw: FirebaseFirestore.DocumentData): Staff {
 }
 const denied = () =>
   reject(403, 'denied', 'This account does not have access to the requested workspace.');
-export async function requireSession(cookie?: string, role?: Role) {
+export async function requireSession(cookie?: string, role?: Role | Role[]) {
   if (!cookie) reject(401, 'signin', 'Sign in to continue.');
   let identity: DecodedIdToken;
   try {
@@ -87,7 +87,8 @@ export async function requireSession(cookie?: string, role?: Role) {
     return denied();
   const staff = publicStaff(identity.uid, raw);
   if (staff.role !== 'device_operator' && !identity.firebase?.sign_in_second_factor) return denied();
-  if (role && (staff.status !== 'active' || staff.role !== role)) return denied();
+  const expected = role === undefined ? [] : Array.isArray(role) ? role : [role];
+  if (expected.length && (staff.status !== 'active' || !expected.includes(staff.role))) return denied();
   return staff;
 }
 function inviteRef(email: string) {

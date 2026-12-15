@@ -413,10 +413,10 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                 </select>
               </label>
               <fieldset className="check-options">
-                <legend>Authorized information</legend>
+                <legend>Authorized information (all selected by default)</legend>
                 {sections.map((s) => (
                   <label key={s}>
-                    <input type="checkbox" name="sections" value={s} /> {s}
+                    <input type="checkbox" name="sections" value={s} defaultChecked /> {s}
                   </label>
                 ))}
               </fieldset>
@@ -425,7 +425,8 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                 <textarea name="visits" placeholder="One monitoring session ID per line" />
               </label>
               <label>
-                <input name="allVisits" type="checkbox" /> Include all verified visits at this site
+                <input name="allVisits" type="checkbox" defaultChecked /> Include all visits at this
+                site, including captures without a per-visit site mapping
               </label>
               <label>
                 <input name="export" type="checkbox" /> Permit full-history PDF when the entire record is
@@ -449,7 +450,11 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                   <div>
                     <strong>{g.patient}</strong>
                     <p>
-                      {g.site} · {g.revoked ? 'Revoked' : 'Expires ' + stamp(g.expires)}
+                      {g.site} ·{' '}
+                      {g.sections.length === sections.length && g.allVisits
+                        ? 'Whole history'
+                        : 'Limited sections or visits'}{' '}
+                      · {g.revoked ? 'Revoked' : 'Expires ' + stamp(g.expires)}
                     </p>
                   </div>
                   {!g.revoked && (

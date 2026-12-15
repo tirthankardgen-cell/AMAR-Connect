@@ -5,6 +5,7 @@ import { logAccess } from './staff.ts';
 import {
   eligible,
   key,
+  recordSite,
   reject,
   sections,
   visitPermission,
@@ -55,7 +56,7 @@ async function requireGrants(staff: Staff, patient: string, action: string) {
   }
   return grants;
 }
-async function context(patient: string) {
+async function context(patient: string, staffGrants: Grant[]) {
   const p = db().collection('patients').doc(key(patient)),
     s = db().collection('patient_scopes').doc(patient);
   const [profile, scope, visits] = await Promise.all([
@@ -68,14 +69,9 @@ async function context(patient: string) {
   if (!raw || (raw.patient_id && raw.patient_id !== patient) || !scope.exists)
     reject(404, 'missing', 'This patient record is unavailable.');
   const verified = new Map(visits.map((v) => [v.id, v.get('site') as string]));
-  const siteOf = (session: string | null, source?: unknown) => {
-    const mapped = session ? verified.get(session) : undefined;
-    if (source != null)
-      return typeof source === 'string' && sites.includes(source) && (!mapped || mapped === source)
-        ? source
-        : undefined;
-    return mapped;
-  };
+  const allVisits = staffGrants.filter((g) => g.allVisits).map((g) => g.site);
+  const siteOf = (session: string | null, source?: unknown) =>
+    recordSite(sites, verified, allVisits, session, source);
   return { p, raw, sites, siteOf };
 }
 function patientFields(id: string, raw: DocumentData, detail: boolean): Patient {
@@ -86,11 +82,14 @@ function patientFields(id: string, raw: DocumentData, detail: boolean): Patient 
 }
 const byTime = (a: Reading, b: Reading) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0);
 export async function directory(staff: Staff, after: string) {
+  const oversight = staff.role === 'super_admin';
   const targets = ['staff:' + staff.uid, ...staff.sites.map((s) => 'site:' + s)];
-  let query = db()
-    .collection('patient_grants')
-    .where('target', 'in', targets)
-    .orderBy(FieldPath.documentId());
+  let query: Query<DocumentData> = db().collection('patient_grants');
+  if (oversight) {
+    query = query.orderBy(FieldPath.documentId());
+  } else {
+    query = query.where('target', 'in', targets).orderBy(FieldPath.documentId());
+  }
   if (after) query = query.startAfter(key(after));
   const limit = 20,
     page = await query.limit(limit).get();
@@ -105,7 +104,7 @@ export async function directory(staff: Staff, after: string) {
     const own = await grantsFor(staff, id);
     let ctx;
     try {
-      ctx = await context(id);
+      ctx = await context(id, own);
     } catch (e) {
       if (e instanceof Error && 'status' in e && e.status === 404) continue;
       throw e;
@@ -114,19 +113,20 @@ export async function directory(staff: Staff, after: string) {
       const data = doc.data();
       if (!data) return null;
       const sid = data.monitoring_session_id ?? null;
-      if (!visitPermission(own, ctx.siteOf(sid, data.site_id), sid, 'readings')) return null;
+      if (!oversight && !visitPermission(own, ctx.siteOf(sid, data.site_id), sid, 'readings'))
+        return null;
       const r = normalizeReading(id, doc.id, data);
       return r && hasMeasurements(r) ? r : null;
     };
     let latest = summarize(await ctx.p.collection('monitoring').doc('latest').get());
-    if (!latest && own.some((g) => g.sections.includes('readings'))) {
+    if (!latest && (oversight || own.some((g) => g.sections.includes('readings')))) {
       const measurements = (await documents(ctx.p.collection('readings'))).flatMap(
         (d) => summarize(d) ?? [],
       );
       latest = measurements.sort(byTime)[0] ?? null;
     }
-    const profile = own.some((g) => ctx.sites.includes(g.site) && g.sections.includes('profile'));
-    if (!own.some((g) => ctx.sites.includes(g.site))) continue;
+    const profile = oversight || own.some((g) => ctx.sites.includes(g.site) && g.sections.includes('profile'));
+    if (!oversight && !own.some((g) => ctx.sites.includes(g.site))) continue;
     rows.push({
       patient: patientFields(id, ctx.raw, profile),
       latest: latest ? { ...latest, tab: undefined, waveforms: {} } : null,
@@ -170,15 +170,18 @@ function mediaInfo(
 export async function imageBytes(staff: Staff, patient: string, name: string) {
   key(name);
   const grants = await requireGrants(staff, patient, 'media.read'),
-    ctx = await context(patient);
-  if (!grants.some((g) => g.sections.includes('images'))) reject(404, 'missing', 'Image unavailable.');
+    ctx = await context(patient, grants),
+    oversight = staff.role === 'super_admin';
+  if (!oversight && !grants.some((g) => g.sections.includes('images')))
+    reject(404, 'missing', 'Image unavailable.');
   const file = bucket().file('patients/' + patient + '/images/' + name);
   const [metadata] = await file.getMetadata(),
     m = metadata.metadata ?? {},
     info = mediaInfo(patient, name, m, metadata.updated);
   if (
     !info ||
-    !visitPermission(grants, ctx.siteOf(info.sessionId, m.site_id), info.sessionId, 'images')
+    (!oversight &&
+      !visitPermission(grants, ctx.siteOf(info.sessionId, m.site_id), info.sessionId, 'images'))
   ) {
     await logAccess(staff.uid, 'media.read', patient, 'denied');
     reject(404, 'missing', 'Image unavailable.');
@@ -207,7 +210,8 @@ export async function clinicalRecord(
   exporting = false,
 ): Promise<RecordView> {
   const grants = await requireGrants(staff, patient, exporting ? 'report.release' : 'record.read'),
-    ctx = await context(patient);
+    ctx = await context(patient, grants),
+    oversight = staff.role === 'super_admin';
   const siteGrants = grants.filter((g) => ctx.sites.includes(g.site));
   if (!siteGrants.length) reject(404, 'missing', 'This patient record is unavailable.');
   let complete =
@@ -221,9 +225,10 @@ export async function clinicalRecord(
   const profile = patientFields(
     patient,
     ctx.raw,
-    siteGrants.some((g) => g.sections.includes('profile')),
+    oversight || siteGrants.some((g) => g.sections.includes('profile')),
   );
   const allowed = (d: DocumentData, sid: string | null, kind: Section) => {
+    if (oversight) return true;
     const site = ctx.siteOf(sid, d.site_id);
     if (!visitPermission(siteGrants, site, sid, kind, true)) complete = false;
     return visitPermission(siteGrants, site, sid, kind);
@@ -235,13 +240,19 @@ export async function clinicalRecord(
     documents(ctx.p.collection('care_events')),
     documents(ctx.p.collection('profile_changes')),
     ctx.p.collection('monitoring').doc('latest').get(),
-    siteGrants.some((g) => g.sections.includes('images')) ? originals(patient) : Promise.resolve([]),
+    oversight || siteGrants.some((g) => g.sections.includes('images'))
+      ? originals(patient)
+      : Promise.resolve([]),
   ]);
   const visits = sr.flatMap((doc) => {
     const d = doc.data(),
       site = ctx.siteOf(doc.id, d.site_id);
-    const visible = sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
-    if (!site || !visible || (Array.isArray(d.image_references) && d.image_references.length))
+    const visible =
+      oversight || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
+    if (
+      !oversight &&
+      (!site || !visible || (Array.isArray(d.image_references) && d.image_references.length))
+    )
       complete = false;
     const value = visible ? normalizeSession(patient, doc.id, { ...d, image_references: [] }) : null;
     return value ? [value] : [];
@@ -256,6 +267,7 @@ export async function clinicalRecord(
       complete = false;
       return null;
     }
+    if (oversight) return data;
     if (
       isNote &&
       allowed(d, sid, 'care') &&
@@ -287,6 +299,10 @@ export async function clinicalRecord(
       info = mediaInfo(patient, file.name.split('/').at(-1)!, m, file.metadata.updated);
     if (!info) {
       complete = false;
+      continue;
+    }
+    if (oversight) {
+      media.push(info);
       continue;
     }
     const site = ctx.siteOf(info.sessionId, m.site_id);

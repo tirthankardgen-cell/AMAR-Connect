@@ -29,9 +29,9 @@ export async function jsonBody(req: Request) {
     reject(400, 'invalid', 'Invalid form values.');
   return parsed as Record<string, unknown>;
 }
-export const session = (req: NextRequest, role?: Role) =>
+export const session = (req: NextRequest, role?: Role | Role[]) =>
   requireSession(req.cookies.get(SESSION_COOKIE)?.value, role);
-export async function privatePage(path: string, role?: Role) {
+export async function privatePage(path: string, role?: Role | Role[]) {
   try {
     return await requireSession((await cookies()).get(SESSION_COOKIE)?.value, role);
   } catch (error) {

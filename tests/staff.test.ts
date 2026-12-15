@@ -6,6 +6,8 @@ import {
   eligible,
   privateDestination,
   portalNames,
+  recordSite,
+  reviewRoles,
   signInPortal,
   visitPermission,
   type Grant,
@@ -75,9 +77,26 @@ test('site and personal grants require current membership, time and consent', ()
     { ...grant, expires: 149 },
   ])
     assert.equal(eligible(g, staff, 150), false);
-  for (const role of ['device_operator', 'super_admin'] as const)
-    assert.equal(eligible(grant, { ...staff, role }, 150), false);
+  assert.equal(eligible(grant, { ...staff, role: 'device_operator' }, 150), false);
   assert.equal(eligible(grant, { ...staff, status: 'pending' }, 150), false);
+});
+test('a super admin reviews any current grant for oversight, whatever the target or site', () => {
+  const admin = { ...staff, role: 'super_admin' as const, sites: [] };
+  assert.ok(eligible(grant, admin, 150));
+  assert.ok(eligible({ ...grant, site: 'b', target: 'site:b' }, admin, 150));
+  assert.equal(eligible({ ...grant, revoked: true }, admin, 150), false);
+  assert.equal(eligible({ ...grant, expires: 150 }, admin, 150), false);
+  assert.equal(eligible(grant, { ...admin, status: 'disabled' }, 150), false);
+  assert.deepEqual(reviewRoles, ['doctor', 'super_admin']);
+});
+test('an all-visits grant covers sessions without a per-session site mapping', () => {
+  const verified = new Map([['verified', 'b']]);
+  assert.equal(recordSite(['a'], verified, ['a'], 'capture'), 'a');
+  assert.equal(recordSite(['a', 'b'], new Map(), ['a'], 'capture'), 'a');
+  assert.equal(recordSite(['a'], verified, ['a'], 'verified'), 'b');
+  assert.equal(recordSite(['a', 'b'], new Map(), [], 'capture'), undefined);
+  assert.equal(recordSite(['a'], new Map(), [], 'capture', 'a'), 'a');
+  assert.equal(recordSite(['a'], new Map(), [], 'capture', 'b'), undefined);
 });
 test('a limited visit grant holds unscoped, other-site and unauthorized record types', () => {
   assert.ok(visitPermission([grant], 'a', 'one', 'readings'));

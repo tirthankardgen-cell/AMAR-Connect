@@ -56,7 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       ]
     : [
         { url: '/dashboard', label: 'Staff home', Icon: Home },
-        ...(staff?.role === 'doctor' && staff.status === 'active'
+        ...(staff &&
+        (staff.role === 'doctor' || staff.role === 'super_admin') &&
+        staff.status === 'active'
           ? [{ url: href('/'), label: 'Patient directory', Icon: UsersRound }]
           : []),
         ...(staff?.role === 'super_admin'

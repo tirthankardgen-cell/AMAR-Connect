@@ -1,5 +1,8 @@
 export const roles = ['super_admin', 'doctor', 'device_operator'] as const;
 export type Role = (typeof roles)[number];
+// The central administrator reviews the whole authorized record for oversight.
+// Grantee access stays scoped to the grant's sections and verified visits.
+export const reviewRoles: Role[] = ['doctor', 'super_admin'];
 export const portalNames: Record<Role, string> = {
   doctor: 'AMAR Clinical', device_operator: 'AMAR Centre', super_admin: 'AMAR Command',
 };
@@ -107,15 +110,39 @@ export function privateDestination(raw: unknown): string {
   }
 }
 export function eligible(grant: Grant, staff: Staff, now = Date.now()) {
+  if (
+    staff.status !== 'active' ||
+    grant.revoked ||
+    grant.starts > now ||
+    now >= grant.expires
+  )
+    return false;
+  if (staff.role === 'super_admin') return true;
   return (
     staff.role === 'doctor' &&
-    staff.status === 'active' &&
     staff.sites.includes(grant.site) &&
-    (grant.target === 'staff:' + staff.uid || grant.target === 'site:' + grant.site) &&
-    !grant.revoked &&
-    grant.starts <= now &&
-    now < grant.expires
+    (grant.target === 'staff:' + staff.uid || grant.target === 'site:' + grant.site)
   );
+}
+// The receiver does not write a site on gateway sessions. An all-visits grant
+// therefore covers the patient's whole history: attribute an unverified session
+// to the only candidate site instead of hiding it. Limited grants stay scoped by
+// the visit list checked in visitPermission.
+export function recordSite(
+  sites: string[],
+  verified: Map<string, string>,
+  allVisits: string[],
+  session: string | null,
+  source?: unknown,
+) {
+  const mapped = session ? verified.get(session) : undefined;
+  if (source != null)
+    return typeof source === 'string' && sites.includes(source) && (!mapped || mapped === source)
+      ? source
+      : undefined;
+  if (mapped) return mapped;
+  const candidates = [...new Set(allVisits)].filter((site) => sites.includes(site));
+  return sites.length === 1 ? sites[0] : candidates.length === 1 ? candidates[0] : undefined;
 }
 export function visitPermission(
   grants: Grant[],

@@ -37,6 +37,8 @@ export async function adminOverview() {
       target: d.get('target'),
       revoked: d.get('revoked'),
       expires: d.get('expires'),
+      sections: (d.get('sections') as Section[] | undefined) ?? [],
+      allVisits: d.get('allVisits') === true,
     })),
     events: events.docs.map((d) => ({
       id: d.id,

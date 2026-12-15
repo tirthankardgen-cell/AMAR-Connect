@@ -1,4 +1,5 @@
 import { privatePage } from '@/server/http';
+import { reviewRoles } from '@/lib/staff';
 import { WorkspaceFrame } from '@/components/workspace-frame';
 import { PatientDetail } from '@/components/patient-detail';
 export const metadata = { title: 'Patient record' };
@@ -15,7 +16,7 @@ export default async function Page({
     '/dashboard/patients/' +
       encodeURIComponent(patientId) +
       (section ? '?section=' + encodeURIComponent(section) : ''),
-    'doctor',
+    reviewRoles,
   );
   return (
     <WorkspaceFrame staff={staff}>

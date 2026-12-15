@@ -4,6 +4,8 @@ The doctor directory scrolls through every authorized patient matching the curre
 
 Visit history groups the saved captures, care decisions and image references by monitoring session. A visit with speech links to its speaker-labelled text in **Transcription**. Records missing a session ID appear under “Session unrecorded”. A patient can have a profile alone, a single measurement, speech, care notes, images supplied to the view, or any combination.
 
+A grant with **all visits** covers the whole record even when the receiver stored no site on a session: an unverified session is attributed to the only authorized site for that patient, so newer gateway captures appear without a manual per-visit mapping. A limited grant still returns only its listed visits and sections. The super admin can open any patient with a current grant and reviews the whole record for oversight; a revoked or expired grant closes the view again. Clinical reads and report releases are logged in `staff_audit`.
+
 ## Firestore paths
 
 All paths below are relative to `patients/{patient_id}`. The path's patient ID governs association. Readings, sessions, clinical events and transcripts each retain their own document identity. History queries include older documents without an indexed capture-time field and order the decoded times for display.

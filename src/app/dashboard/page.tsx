@@ -28,15 +28,22 @@ export default async function Dashboard() {
               <h2>{staff.role === 'super_admin' ? 'Staff and access' : 'Intake and devices'}</h2>
               <p>
                 {staff.role === 'super_admin'
-                  ? 'Invite doctors, review professional profiles and manage clinics, devices and patient grants.'
+                  ? 'Invite doctors, review professional profiles, manage clinics, devices and patient grants, and open any authorized clinical record.'
                   : 'Register patients for an assigned clinic, update intake details and check device status.'}
               </p>
-              <Link
-                className="button primary"
-                href={staff.role === 'super_admin' ? '/dashboard/admin' : '/dashboard/operations'}
-              >
-                {staff.role === 'super_admin' ? 'Manage staff and access' : 'Open intake'}
-              </Link>
+              <div className="form-actions">
+                <Link
+                  className="button primary"
+                  href={staff.role === 'super_admin' ? '/dashboard/admin' : '/dashboard/operations'}
+                >
+                  {staff.role === 'super_admin' ? 'Manage staff and access' : 'Open intake'}
+                </Link>
+                {staff.role === 'super_admin' && (
+                  <Link className="button" href="/dashboard/patients">
+                    Open patient directory
+                  </Link>
+                )}
+              </div>
             </div>
           )}
         </section>
