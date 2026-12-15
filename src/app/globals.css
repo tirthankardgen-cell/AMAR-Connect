@@ -446,3 +446,29 @@ small { font-size: 12px }
   .login-site .login-credentials .field { grid-column: span 2; }
   .login-site .login-credentials .button { padding: 4px 6px; }
 }
+
+/* Directory edit action, skeleton loading and patient dialogs */
+.patient-row-wrap,.patient-tile-wrap { position: relative }
+.row-edit { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--muted); border: 1px solid transparent }
+.row-edit:hover { color: var(--teal); background: var(--tint); border-color: var(--border) }
+.patient-tile-wrap .row-edit { top: 10px; right: 10px; transform: none }
+.skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--subtle) 25%, #e6eeee 37%, var(--subtle) 63%); background-size: 400% 100%; animation: skeleton-shimmer 1.3s ease infinite }
+.skeleton-row .identity { width: 100% }
+.skeleton-row .identity div { flex: 1 }
+.skeleton-avatar { width: 42px; height: 42px; border-radius: 11px; flex: none }
+.skeleton-line { height: 11px; width: 82%; margin-block: 5px }
+.skeleton-line.short { width: 52% }
+.skeleton-pill { height: 22px; width: 76px; border-radius: 20px }
+@keyframes skeleton-shimmer { 0% { background-position: 100% 0 } 100% { background-position: 0 0 } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none } }
+@media (max-width: 640px) { .row-edit { top: auto; bottom: 8px; right: 10px; transform: none } }
+.button.danger { color: #a33b2a; border-color: #e3bcb2; background: #fff }
+.button.danger:hover:not(:disabled) { background: #fff1ed; border-color: #c98a79 }
+.button.danger:disabled { opacity: .55 }
+.profile-top .record-actions { margin: 0 0 0 auto; font-size: 13px }
+.profile-top .record-actions .danger { margin-left: 0 }
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: #181c1e88 }
+.modal-card { width: min(520px, 100%); max-height: 90vh; overflow: auto }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.modal-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0 }
+.modal-card code { background: var(--subtle); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere }

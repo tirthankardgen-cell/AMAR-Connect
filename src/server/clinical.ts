@@ -19,7 +19,6 @@ import {
   normalizeReading,
   normalizeTranscript,
   type Patient,
-  type Reading,
 } from '../lib/model.ts';
 import {
   buildVisits,
@@ -48,6 +47,23 @@ async function documents(query: Query<DocumentData>) {
 async function grantsFor(staff: Staff, patient: string) {
   const query = db().collection('patient_grants').where('patient', '==', key(patient));
   return (await documents(query)).map((d) => d.data() as Grant).filter((g) => eligible(g, staff));
+}
+// One query for every grant that can bind this account, instead of a query per
+// patient. Super admins read everything, so they need no grants at all.
+async function staffGrants(staff: Staff) {
+  const byPatient = new Map<string, Grant[]>();
+  if (staff.role === 'super_admin') return byPatient;
+  const targets = ['staff:' + staff.uid, ...staff.sites.map((s) => 'site:' + s)];
+  const query = db()
+    .collection('patient_grants')
+    .where('target', 'in', targets)
+    .orderBy(FieldPath.documentId());
+  for (const doc of await documents(query)) {
+    const grant = doc.data() as Grant;
+    if (!eligible(grant, staff)) continue;
+    byPatient.set(grant.patient, [...(byPatient.get(grant.patient) ?? []), grant]);
+  }
+  return byPatient;
 }
 async function clinicalGrants(staff: Staff, patient: string) {
   const grants = await grantsFor(staff, patient);
@@ -86,53 +102,57 @@ function patientFields(id: string, raw: DocumentData, detail: boolean): Patient 
     return { ...normalizePatient(id, { name: p.name, patient_id: id }), displayId: p.displayId };
   return { ...p, photo: null };
 }
-const byTime = (a: Reading, b: Reading) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0);
 export async function directory(staff: Staff, after: string) {
   // Owner direction: every registered patient is available to active clinical
   // staff. Grants narrow a record and govern export; they are not a listing
   // filter. Device registration never gates a patient record.
+  //
+  // Speed: the page query, one grant query and one batched latest-capture read
+  // cover the normal case. Scope documents are read only for a patient that an
+  // explicit grant restricts, so a whole page costs a handful of round trips.
   let query: Query<DocumentData> = db()
     .collection('patients')
     .orderBy(FieldPath.documentId());
   if (after) query = query.startAfter(key(after));
-  const limit = 20,
+  const limit = 10,
     page = await query.limit(limit).get();
+  if (!page.size) return { rows: [], next: null };
+  const [grants, latest] = await Promise.all([
+    staffGrants(staff),
+    db().getAll(...page.docs.map((d) => d.ref.collection('monitoring').doc('latest'))),
+  ]);
   const rows = [];
-  for (const doc of page.docs) {
+  for (const [i, doc] of page.docs.entries()) {
     const id = doc.id,
-      own = await grantsFor(staff, id),
+      own = grants.get(id) ?? [],
       mode = accessMode(staff, own);
     if (mode === 'denied') continue;
-    let ctx;
-    try {
-      ctx = await context(id, own);
-    } catch (e) {
-      if (e instanceof Error && 'status' in e && e.status === 404) continue;
-      throw e;
-    }
     const restricted = mode === 'granted';
-    if (restricted && !own.some((g) => ctx.sites.includes(g.site))) continue;
-    const summarize = (document: FirebaseFirestore.DocumentSnapshot) => {
-      const data = document.data();
-      if (!data) return null;
+    let ctx: Awaited<ReturnType<typeof context>> | null = null;
+    if (restricted) {
+      try {
+        ctx = await context(id, own);
+      } catch (e) {
+        if (e instanceof Error && 'status' in e && e.status === 404) continue;
+        throw e;
+      }
+      if (!own.some((g) => ctx!.sites.includes(g.site))) continue;
+    }
+    const data = latest[i]?.data();
+    let summary = null;
+    if (data) {
       const sid = data.monitoring_session_id ?? null;
-      if (restricted && !visitPermission(own, ctx.siteOf(sid, data.site_id), sid, 'readings'))
-        return null;
-      const r = normalizeReading(id, document.id, data);
-      return r && hasMeasurements(r) ? r : null;
-    };
-    let latest = summarize(await ctx.p.collection('monitoring').doc('latest').get());
-    if (!latest && (!restricted || own.some((g) => g.sections.includes('readings')))) {
-      const measurements = (await documents(ctx.p.collection('readings'))).flatMap(
-        (d) => summarize(d) ?? [],
-      );
-      latest = measurements.sort(byTime)[0] ?? null;
+      if (!restricted || visitPermission(own, ctx!.siteOf(sid, data.site_id), sid, 'readings')) {
+        const reading = normalizeReading(id, latest[i].id, data);
+        if (reading && hasMeasurements(reading)) summary = reading;
+      }
     }
     const profile =
-      !restricted || own.some((g) => ctx.sites.includes(g.site) && g.sections.includes('profile'));
+      !restricted ||
+      own.some((g) => ctx!.sites.includes(g.site) && g.sections.includes('profile'));
     rows.push({
-      patient: patientFields(id, ctx.raw, profile),
-      latest: latest ? { ...latest, tab: undefined, waveforms: {} } : null,
+      patient: patientFields(id, doc.data()!, profile),
+      latest: summary ? { ...summary, tab: undefined, waveforms: {} } : null,
     });
   }
   await logAccess(staff.uid, 'directory.read', 'registered_patients');

@@ -1,12 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronRight, LayoutGrid, List, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, LayoutGrid, List, Pencil, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useDirectory } from '@/lib/use-patients';
 import { initials, monitoringState, type Patient, type Reading } from '@/lib/model';
 import { dateLabel, hasMeasurements } from '@/lib/patient-history';
 import { useCaptureClock, useWorkspace } from './workspace-provider';
-import { DataMessage, LoadingPanel, StatusPill } from './ui';
+import { DataMessage, StatusPill } from './ui';
 
 function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: Reading | null; grid: boolean }) {
   const { href, preview } = useWorkspace(), ref = useRef<HTMLAnchorElement>(null);
@@ -20,12 +20,23 @@ function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: R
   const measured = hasMeasurements(latest);
   const now = useCaptureClock(latest?.capturedAt, visible && !preview && latest?.recordingMode !== 'submitted_snapshot');
   const state = measured ? preview ? 'sample' : monitoringState(latest, now) : 'waiting';
-  return <Link ref={ref} href={href('/patients/' + encodeURIComponent(patient.id))} prefetch={false} className={grid ? 'patient-tile' : 'patient-row'} aria-label={'Open ' + patient.name + ', ' + patient.id}>
-    <div className="identity"><span className="avatar">{initials(patient.name)}</span><div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div></div>
-    <span className="row-meta">{patient.age === null ? 'Age unrecorded' : patient.age + ' years'} · {patient.sex}</span>
-    <span className="row-time">{measured ? dateLabel(latest?.capturedAt) : 'No measurement'}</span>
-    <StatusPill status={state}/><ArrowUpRight className="row-arrow" size={17}/>
-  </Link>;
+  return <div className={grid ? 'patient-tile-wrap' : 'patient-row-wrap'}>
+    <Link ref={ref} href={href('/patients/' + encodeURIComponent(patient.id))} prefetch={false} className={grid ? 'patient-tile' : 'patient-row'} aria-label={'Open ' + patient.name + ', ' + patient.id}>
+      <div className="identity"><span className="avatar">{initials(patient.name)}</span><div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div></div>
+      <span className="row-meta">{patient.age === null ? 'Age unrecorded' : patient.age + ' years'} · {patient.sex}</span>
+      <span className="row-time">{measured ? dateLabel(latest?.capturedAt) : 'No measurement'}</span>
+      <StatusPill status={state}/>
+    </Link>
+    <Link className="row-edit" href={href('/patients/' + encodeURIComponent(patient.id) + '?section=information&edit=1')} prefetch={false} aria-label={'Edit ' + patient.name} title="Edit patient details"><Pencil size={15}/></Link>
+  </div>;
+}
+function DirectorySkeleton() {
+  return <div className="patient-list" aria-hidden="true">
+    {Array.from({ length: 8 }, (_, i) => <div className="patient-row skeleton-row" key={i}>
+      <div className="identity"><span className="skeleton skeleton-avatar"/><div><span className="skeleton skeleton-line"/><span className="skeleton skeleton-line short"/></div></div>
+      <span className="skeleton skeleton-line"/><span className="skeleton skeleton-line"/><span className="skeleton skeleton-pill"/>
+    </div>)}
+  </div>;
 }
 export function PatientDirectory() {
   const source = useDirectory(), { refresh, preview } = useWorkspace();
@@ -53,7 +64,7 @@ export function PatientDirectory() {
         <label>Measurements<select value={measurement} onChange={e => setMeasurement(e.target.value)}><option value="all">All patients</option><option value="measured">Measured</option><option value="unmeasured">Not measured</option></select></label>
         {filters && <button className="text-button" onClick={reset}><X size={13}/>Clear filters</button>}</div>
       {source.error ? <DataMessage error={{kind:'unknown',message:source.error}}/> :
-        source.loading ? <LoadingPanel/> : !rows.length ? <DataMessage empty/> :
+        source.loading ? <DirectorySkeleton/> : !rows.length ? <DataMessage empty/> :
         !visible.length ? <div className="empty"><h2>No matching patients</h2><button className="button" onClick={reset}>Clear filters</button></div> : <>
           {!grid && <div className="list-heading" aria-hidden="true"><span>Patient / identifier</span><span>Age / sex</span><span>Last measurement</span><span>Status</span></div>}
           <div className={grid ? 'patient-grid' : 'patient-list'}>{visible.map(p => <DirectoryEntry key={p.id} patient={p} latest={summaries.get(p.id) ?? null} grid={grid}/>)}</div>

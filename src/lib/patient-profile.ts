@@ -39,6 +39,22 @@ export function validatePatientInput(input: PatientInput): PatientInput {
     ...(input.mobile_number === undefined ? {} : { mobile_number: mobileNumber(input.mobile_number) }),
     ...(input.created_by === undefined ? {} : { created_by: operatorName(input.created_by) }) };
 }
+export type PatientDraft = { name: string; age: number | null; sex: string; mobile: string };
+// Compare the values the editor saw with the stored values so a concurrent
+// change is reported instead of overwritten. The storage field for mobile is
+// `mobile_number`; the other names match the profile document.
+export function profileEdits(seen: PatientDraft, current: PatientDraft, draft: PatientDraft) {
+  const patch: Record<string, string | number | null> = {},
+    fields: string[] = [];
+  for (const name of ['name', 'age', 'sex', 'mobile'] as const) {
+    if (draft[name] === seen[name] || draft[name] === current[name]) continue;
+    if (seen[name] !== current[name]) return { conflict: name, patch, fields };
+    const prop = name === 'mobile' ? 'mobile_number' : name;
+    fields.push(prop);
+    patch['profile_edits.' + prop] = draft[name];
+  }
+  return { conflict: null, patch, fields };
+}
 
 export function registrationPrefix(now: Date): string {
   if (!Number.isFinite(now.getTime())) throw new Error('Registration time is unavailable.');

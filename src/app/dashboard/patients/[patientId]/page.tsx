@@ -8,10 +8,10 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ patientId: string }>;
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string; edit?: string }>;
 }) {
   const { patientId } = await params,
-    { section } = await searchParams;
+    { section, edit } = await searchParams;
   const staff = await privatePage(
     '/dashboard/patients/' +
       encodeURIComponent(patientId) +
@@ -20,7 +20,7 @@ export default async function Page({
   );
   return (
     <WorkspaceFrame staff={staff}>
-      <PatientDetail patientId={patientId} />
+      <PatientDetail patientId={patientId} edit={edit === '1'} />
     </WorkspaceFrame>
   );
 }

@@ -11,6 +11,7 @@ import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
 import { DataMessage, LoadingPanel, StatusPill } from './ui';
 import { usePatientNavigation } from './patient-navigation';
+import { PatientActions } from './patient-admin';
 
 function RecordPhoto({ image, portrait = false }: { image: RecordImage; portrait?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -130,7 +131,7 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
     {frozen && <details className="latest-fields" open={cards.some(([,s,k]) => finite(r.sensors[s]?.values[k]) !== null) ? undefined : true}><summary>All captured fields and signal quality</summary><MeasurementTable reading={r}/></details>}
     <Link className="text-button" href={historyHref}>View visit history</Link></div>;
 }
-export function PatientDetail({ patientId }: { patientId: string }) {
+export function PatientDetail({ patientId, edit = false }: { patientId: string; edit?: boolean }) {
   const source = useRecord(patientId);
   const { section, sectionHref } = usePatientNavigation();
   if (source.loading) return <LoadingPanel/>;
@@ -140,7 +141,10 @@ export function PatientDetail({ patientId }: { patientId: string }) {
   const newest = visits.flatMap(v=>v.readings).filter(hasMeasurements).sort((a,b)=>(b.capturedAt??0)-(a.capturedAt??0))[0];
   const speechVisits = visits.filter(v=>v.transcripts.length);
   return <>
-    <PatientHeader patient={patient}>{canExport && <ReportDownload key={patient.id} report={report} ready reason=""/>}</PatientHeader>
+    <PatientHeader patient={patient}>
+      <PatientActions key={patient.id} patient={patient} edit={edit} />
+      {canExport && <ReportDownload report={report} ready reason="" />}
+    </PatientHeader>
     {section === 'information' && <PatientProfile patient={patient}/>}
     {section === 'overview' && <section className="record-section"><h2><HeartPulse size={21}/>Latest readings</h2>
       {newest ? <LatestCapture r={newest} historyHref={sectionHref('history')} historical={newest.recordingMode === 'submitted_snapshot' || newest.id !== 'latest'}/> :

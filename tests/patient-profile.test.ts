@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPatientProfile, registrationPrefix, validatePatientInput } from '../src/lib/patient-profile.ts';
+import { createPatientProfile, profileEdits, registrationPrefix, validatePatientInput } from '../src/lib/patient-profile.ts';
 
 const input = { name: '  Patient name  ', age: 32, sex: 'Female' };
 test('registration uses the sender v2 India date and code structure at midnight', () => {
@@ -22,4 +22,14 @@ test('registration enforces the sender v2 profile field limits', () => {
   for (const age of [-1, 131, 2.5, Number.NaN, true]) assert.throws(() => validatePatientInput({ ...input, age: age as number }));
   assert.throws(() => validatePatientInput({ ...input, sex: '' }));
   assert.equal(validatePatientInput({ ...input, age: 0, sex: 'Prefer not to say' }).age, 0);
+});
+test('clinical edits write only changed fields and report a concurrent change', () => {
+  const current = { name: 'A', age: 20, sex: 'Female', mobile: '9876543210' };
+  assert.deepEqual(profileEdits(current, current, current), { conflict: null, patch: {}, fields: [] });
+  const edit = profileEdits(current, current, { ...current, mobile: '9123456780', name: 'B' });
+  assert.equal(edit.conflict, null);
+  assert.deepEqual(edit.fields, ['name', 'mobile_number']);
+  assert.deepEqual(edit.patch, { 'profile_edits.name': 'B', 'profile_edits.mobile_number': '9123456780' });
+  assert.equal(profileEdits({ ...current, age: 21 }, current, { ...current, age: 22 }).conflict, 'age');
+  assert.equal(profileEdits(current, current, { ...current, age: null }).fields[0], 'age');
 });
