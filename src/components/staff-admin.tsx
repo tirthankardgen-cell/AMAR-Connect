@@ -389,6 +389,11 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               }}
             >
               <h2>Authorize patient access</h2>
+              <p>
+                An active doctor already opens every registered patient. A grant narrows this
+                patient record to the selected sections and visits, records the consent reference
+                and controls full-history PDF export.
+              </p>
               <label className="field">
                 Patient ID
                 <input name="patient" required />

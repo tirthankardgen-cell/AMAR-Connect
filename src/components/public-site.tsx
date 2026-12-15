@@ -153,7 +153,7 @@ const contents = {
       ],
       [
         'In the dashboard',
-        'Invited staff sign in with a verified work email. Doctors can review authorized patients in their assigned sites and export a full report when consent includes that action.',
+        'Invited staff sign in with a verified work email. Doctors review registered patients and export a full report when consent includes that action.',
       ],
     ],
   },

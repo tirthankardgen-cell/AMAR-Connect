@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hostedStaffReady } from '../src/server/hosted-staff.mjs';
 import {
+  accessMode,
   doctorProfile,
   eligible,
   privateDestination,
@@ -88,6 +89,15 @@ test('a super admin reviews any current grant for oversight, whatever the target
   assert.equal(eligible({ ...grant, expires: 150 }, admin, 150), false);
   assert.equal(eligible(grant, { ...admin, status: 'disabled' }, 150), false);
   assert.deepEqual(reviewRoles, ['doctor', 'super_admin']);
+});
+test('an approved doctor reads every registered patient and a grant narrows one record', () => {
+  assert.equal(accessMode(staff, []), 'full');
+  assert.equal(accessMode(staff, [grant]), 'granted');
+  assert.equal(accessMode({ ...staff, status: 'pending' }, []), 'denied');
+  assert.equal(accessMode({ ...staff, role: 'device_operator' }, []), 'denied');
+  assert.equal(accessMode({ ...staff, role: 'super_admin' }, []), 'full');
+  assert.equal(accessMode({ ...staff, role: 'super_admin' }, [grant]), 'full');
+  assert.equal(accessMode({ ...staff, role: 'super_admin', status: 'disabled' }, []), 'denied');
 });
 test('an all-visits grant covers sessions without a per-session site mapping', () => {
   const verified = new Map([['verified', 'b']]);

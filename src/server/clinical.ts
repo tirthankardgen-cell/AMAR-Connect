@@ -3,6 +3,7 @@ import { FieldPath, type Query, type DocumentData } from 'firebase-admin/firesto
 import { db, bucket } from './firebase.ts';
 import { logAccess } from './staff.ts';
 import {
+  accessMode,
   eligible,
   key,
   recordSite,
@@ -48,10 +49,10 @@ async function grantsFor(staff: Staff, patient: string) {
   const query = db().collection('patient_grants').where('patient', '==', key(patient));
   return (await documents(query)).map((d) => d.data() as Grant).filter((g) => eligible(g, staff));
 }
-async function requireGrants(staff: Staff, patient: string, action: string) {
+async function clinicalGrants(staff: Staff, patient: string) {
   const grants = await grantsFor(staff, patient);
-  if (!grants.length) {
-    await logAccess(staff.uid, action, patient, 'denied');
+  if (accessMode(staff, grants) === 'denied') {
+    await logAccess(staff.uid, 'record.read', patient, 'denied');
     reject(404, 'missing', 'This patient record is unavailable.');
   }
   return grants;
@@ -65,8 +66,13 @@ async function context(patient: string, staffGrants: Grant[]) {
     documents(s.collection('visits')),
   ]);
   const raw = profile.data(),
-    sites: string[] = scope.get('sites') || [];
-  if (!raw || (raw.patient_id && raw.patient_id !== patient) || !scope.exists)
+    recorded: string[] = scope.get('sites') || [],
+    sites = recorded.length
+      ? recorded
+      : raw?.registration_site
+        ? [raw.registration_site as string]
+        : [];
+  if (!raw || (raw.patient_id && raw.patient_id !== patient))
     reject(404, 'missing', 'This patient record is unavailable.');
   const verified = new Map(visits.map((v) => [v.id, v.get('site') as string]));
   const allVisits = staffGrants.filter((g) => g.allVisits).map((g) => g.site);
@@ -82,26 +88,21 @@ function patientFields(id: string, raw: DocumentData, detail: boolean): Patient 
 }
 const byTime = (a: Reading, b: Reading) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0);
 export async function directory(staff: Staff, after: string) {
-  const oversight = staff.role === 'super_admin';
-  const targets = ['staff:' + staff.uid, ...staff.sites.map((s) => 'site:' + s)];
-  let query: Query<DocumentData> = db().collection('patient_grants');
-  if (oversight) {
-    query = query.orderBy(FieldPath.documentId());
-  } else {
-    query = query.where('target', 'in', targets).orderBy(FieldPath.documentId());
-  }
+  // Owner direction: every registered patient is available to active clinical
+  // staff. Grants narrow a record and govern export; they are not a listing
+  // filter. Device registration never gates a patient record.
+  let query: Query<DocumentData> = db()
+    .collection('patients')
+    .orderBy(FieldPath.documentId());
   if (after) query = query.startAfter(key(after));
   const limit = 20,
     page = await query.limit(limit).get();
-  const ids = new Set(
-    page.docs
-      .map((doc) => doc.data() as Grant)
-      .filter((grant) => eligible(grant, staff))
-      .map((grant) => grant.patient),
-  );
   const rows = [];
-  for (const id of ids) {
-    const own = await grantsFor(staff, id);
+  for (const doc of page.docs) {
+    const id = doc.id,
+      own = await grantsFor(staff, id),
+      mode = accessMode(staff, own);
+    if (mode === 'denied') continue;
     let ctx;
     try {
       ctx = await context(id, own);
@@ -109,30 +110,32 @@ export async function directory(staff: Staff, after: string) {
       if (e instanceof Error && 'status' in e && e.status === 404) continue;
       throw e;
     }
-    const summarize = (doc: FirebaseFirestore.DocumentSnapshot) => {
-      const data = doc.data();
+    const restricted = mode === 'granted';
+    if (restricted && !own.some((g) => ctx.sites.includes(g.site))) continue;
+    const summarize = (document: FirebaseFirestore.DocumentSnapshot) => {
+      const data = document.data();
       if (!data) return null;
       const sid = data.monitoring_session_id ?? null;
-      if (!oversight && !visitPermission(own, ctx.siteOf(sid, data.site_id), sid, 'readings'))
+      if (restricted && !visitPermission(own, ctx.siteOf(sid, data.site_id), sid, 'readings'))
         return null;
-      const r = normalizeReading(id, doc.id, data);
+      const r = normalizeReading(id, document.id, data);
       return r && hasMeasurements(r) ? r : null;
     };
     let latest = summarize(await ctx.p.collection('monitoring').doc('latest').get());
-    if (!latest && (oversight || own.some((g) => g.sections.includes('readings')))) {
+    if (!latest && (!restricted || own.some((g) => g.sections.includes('readings')))) {
       const measurements = (await documents(ctx.p.collection('readings'))).flatMap(
         (d) => summarize(d) ?? [],
       );
       latest = measurements.sort(byTime)[0] ?? null;
     }
-    const profile = oversight || own.some((g) => ctx.sites.includes(g.site) && g.sections.includes('profile'));
-    if (!oversight && !own.some((g) => ctx.sites.includes(g.site))) continue;
+    const profile =
+      !restricted || own.some((g) => ctx.sites.includes(g.site) && g.sections.includes('profile'));
     rows.push({
       patient: patientFields(id, ctx.raw, profile),
       latest: latest ? { ...latest, tab: undefined, waveforms: {} } : null,
     });
   }
-  await logAccess(staff.uid, 'directory.read', 'authorized_patients');
+  await logAccess(staff.uid, 'directory.read', 'registered_patients');
   return { rows, next: page.size === limit ? page.docs[page.size - 1].id : null };
 }
 async function originals(patient: string) {
@@ -169,10 +172,10 @@ function mediaInfo(
 }
 export async function imageBytes(staff: Staff, patient: string, name: string) {
   key(name);
-  const grants = await requireGrants(staff, patient, 'media.read'),
+  const grants = await clinicalGrants(staff, patient),
     ctx = await context(patient, grants),
-    oversight = staff.role === 'super_admin';
-  if (!oversight && !grants.some((g) => g.sections.includes('images')))
+    full = accessMode(staff, grants) === 'full';
+  if (!full && !grants.some((g) => g.sections.includes('images')))
     reject(404, 'missing', 'Image unavailable.');
   const file = bucket().file('patients/' + patient + '/images/' + name);
   const [metadata] = await file.getMetadata(),
@@ -180,8 +183,7 @@ export async function imageBytes(staff: Staff, patient: string, name: string) {
     info = mediaInfo(patient, name, m, metadata.updated);
   if (
     !info ||
-    (!oversight &&
-      !visitPermission(grants, ctx.siteOf(info.sessionId, m.site_id), info.sessionId, 'images'))
+    (!full && !visitPermission(grants, ctx.siteOf(info.sessionId, m.site_id), info.sessionId, 'images'))
   ) {
     await logAccess(staff.uid, 'media.read', patient, 'denied');
     reject(404, 'missing', 'Image unavailable.');
@@ -209,12 +211,13 @@ export async function clinicalRecord(
   patient: string,
   exporting = false,
 ): Promise<RecordView> {
-  const grants = await requireGrants(staff, patient, exporting ? 'report.release' : 'record.read'),
+  const grants = await clinicalGrants(staff, patient),
     ctx = await context(patient, grants),
-    oversight = staff.role === 'super_admin';
-  const siteGrants = grants.filter((g) => ctx.sites.includes(g.site));
-  if (!siteGrants.length) reject(404, 'missing', 'This patient record is unavailable.');
+    full = accessMode(staff, grants) === 'full',
+    siteGrants = grants.filter((g) => ctx.sites.includes(g.site));
+  if (!full && !siteGrants.length) reject(404, 'missing', 'This patient record is unavailable.');
   let complete =
+    siteGrants.length > 0 &&
     ctx.sites.length > 0 &&
     ctx.sites.every((site) =>
       siteGrants.some(
@@ -225,10 +228,10 @@ export async function clinicalRecord(
   const profile = patientFields(
     patient,
     ctx.raw,
-    oversight || siteGrants.some((g) => g.sections.includes('profile')),
+    full || siteGrants.some((g) => g.sections.includes('profile')),
   );
   const allowed = (d: DocumentData, sid: string | null, kind: Section) => {
-    if (oversight) return true;
+    if (full) return true;
     const site = ctx.siteOf(sid, d.site_id);
     if (!visitPermission(siteGrants, site, sid, kind, true)) complete = false;
     return visitPermission(siteGrants, site, sid, kind);
@@ -240,7 +243,7 @@ export async function clinicalRecord(
     documents(ctx.p.collection('care_events')),
     documents(ctx.p.collection('profile_changes')),
     ctx.p.collection('monitoring').doc('latest').get(),
-    oversight || siteGrants.some((g) => g.sections.includes('images'))
+    full || siteGrants.some((g) => g.sections.includes('images'))
       ? originals(patient)
       : Promise.resolve([]),
   ]);
@@ -248,9 +251,9 @@ export async function clinicalRecord(
     const d = doc.data(),
       site = ctx.siteOf(doc.id, d.site_id);
     const visible =
-      oversight || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
+      full || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
     if (
-      !oversight &&
+      !full &&
       (!site || !visible || (Array.isArray(d.image_references) && d.image_references.length))
     )
       complete = false;
@@ -267,7 +270,7 @@ export async function clinicalRecord(
       complete = false;
       return null;
     }
-    if (oversight) return data;
+    if (full) return data;
     if (
       isNote &&
       allowed(d, sid, 'care') &&
@@ -301,7 +304,7 @@ export async function clinicalRecord(
       complete = false;
       continue;
     }
-    if (oversight) {
+    if (full) {
       media.push(info);
       continue;
     }

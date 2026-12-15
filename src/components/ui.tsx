@@ -16,10 +16,10 @@ export function DataMessage({ error, empty = false, missing = false }: {
   const { refresh, href } = useWorkspace();
   return <div className="empty" role={error ? 'status' : undefined}>
     <div className="empty-symbol"><UsersRound size={25}/></div>
-    <h2>{missing ? 'Patient not found' : empty ? 'No authorized patients yet'
+    <h2>{missing ? 'Patient not found' : empty ? 'No patients registered yet'
       : 'Patient records unavailable'}</h2>
     <p>{missing ? 'This patient record is not available in the selected workspace.'
-      : empty ? 'Your administrator can grant access to records in your assigned clinics or camps.'
+      : empty ? 'Patients registered at intake or synchronized from a device appear here.'
       : error?.message ?? 'Your records are not available yet.'}</p>
     <div className="flex justify-center flex-wrap gap-2">
       {missing ? <Link className="button" href={href('/')}>Back to patients</Link> : <button className="button" onClick={refresh}>Try again</button>}

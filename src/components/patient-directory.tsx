@@ -41,7 +41,7 @@ export function PatientDirectory() {
   const filters = Boolean(search || age !== 'all' || sex !== 'all' || measurement !== 'all');
   function reset() { setSearch(''); setSex('all'); setAge('all'); setMeasurement('all'); }
   return <>
-    <div className="page-heading"><div><h1>Patient directory</h1><p>{source.data ? rows.length + (preview ? ' fictional patients' : ' authorized patients') : 'Patient records'}</p></div></div>
+    <div className="page-heading"><div><h1>Patient directory</h1><p>{source.data ? rows.length + (preview ? ' fictional patients' : ' registered patients') : 'Patient records'}</p></div></div>
     <section className="surface directory" aria-label="Patient records">
       <div className="directory-tools"><div className="searchbox"><Search size={18}/><input aria-label="Search by patient name or ID" placeholder="Search by patient name or ID" value={search} onChange={e => setSearch(e.target.value)}/></div>
         <select className="select" aria-label="Sort patients" value={sort} onChange={e => setSort(e.target.value)}><option value="name">Name A–Z</option><option value="newest">Newest first</option></select>

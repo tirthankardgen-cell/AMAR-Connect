@@ -1,7 +1,9 @@
 export const roles = ['super_admin', 'doctor', 'device_operator'] as const;
 export type Role = (typeof roles)[number];
-// The central administrator reviews the whole authorized record for oversight.
-// Grantee access stays scoped to the grant's sections and verified visits.
+// Clinical staff open the patient directory. The super admin reviews any record
+// for oversight; a doctor reads every registered patient. A grant for that
+// doctor narrows one record's sections, visits and export. Owner direction,
+// 15 December 2026.
 export const reviewRoles: Role[] = ['doctor', 'super_admin'];
 export const portalNames: Record<Role, string> = {
   doctor: 'AMAR Clinical', device_operator: 'AMAR Centre', super_admin: 'AMAR Command',
@@ -123,6 +125,16 @@ export function eligible(grant: Grant, staff: Staff, now = Date.now()) {
     staff.sites.includes(grant.site) &&
     (grant.target === 'staff:' + staff.uid || grant.target === 'site:' + grant.site)
   );
+}
+// How much of one patient record an account may read. `granted` keeps the
+// grant's section and visit scope; `full` reads the whole registered record
+// because the owner directed that approved clinical accounts are authorized to
+// every patient. Export still requires an explicit grant, never `full`.
+export function accessMode(staff: Staff, grants: Grant[]): 'denied' | 'full' | 'granted' {
+  if (staff.status !== 'active') return 'denied';
+  if (staff.role === 'super_admin') return 'full';
+  if (staff.role !== 'doctor') return 'denied';
+  return grants.length ? 'granted' : 'full';
 }
 // The receiver does not write a site on gateway sessions. An all-visits grant
 // therefore covers the patient's whole history: attribute an unverified session
