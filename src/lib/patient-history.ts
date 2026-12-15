@@ -89,17 +89,19 @@ export function hasMeasurements(r: Reading | null) {
     Object.entries(state.values).some(([k, v]) => finite(v) !== null && !['device_ms','quality_percent','missing_frames','sample_count','fifo_overflows'].includes(k))) ||
     Object.values(r.waveforms).some(w => w && !w.clear && w.values.some(Number.isFinite));
 }
-const sensorNames: Record<string, string> = { pulse: 'Optical pulse', ecg: 'ECG', mlx: 'Infrared surface temperature',
+const sensorNames: Record<string, string> = { pulse: 'Optical pulse', ecg: 'ECG', mlx: 'Body temperature sensor',
   dht: 'Room environment', bmp: 'Barometric sensor', weight: 'Weight', height: 'Height', gps: 'GPS',
   pressure: 'Pressure sensor', battery: 'Battery', scale: 'Station metadata' };
 const fieldNames: Record<string, string> = { spo2_percent: 'Estimated SpO₂', candidate_bpm: 'Candidate ECG rate · unreliable',
-  object_c: 'Surface temperature', ambient_c: 'Ambient temperature', temperature_c: 'Temperature',
+  object_c: 'Body temperature', ambient_c: 'Ambient temperature', temperature_c: 'Temperature',
   humidity_percent: 'Relative humidity', pressure_hpa: 'Air pressure', voltage_v: 'Voltage', quality_percent: 'Signal quality',
   weight: 'Weight', height: 'Height', raw: 'Raw pressure counts', missing_frames: 'Missing ECG frames', device_ms: 'Station clock' };
 export const humanize = (s: string) => s.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 export const sensorLabel = (s: string) => sensorNames[s] ?? humanize(s);
 const defaultUnits: Record<string, string> = { heart_rate_bpm: 'bpm', candidate_bpm: 'bpm', weight: 'kg', height: 'mm',
   raw: 'counts', device_ms: 'ms', voltage_v: 'V', pressure_hpa: 'hPa', sample_rate_hz: 'Hz', battery_v: 'V' };
+// Body temperature is stored in Celsius; operators read it in Fahrenheit.
+export const fahrenheit = (celsius: number) => celsius * 9 / 5 + 32;
 export type MeasurementRow = { sensor: string; label: string; value: string; unit: string; status: string; sourceTime: string };
 export function measurementRows(r: Reading): MeasurementRow[] {
   return Object.entries(r.sensors).flatMap(([name, state]) => {
@@ -109,9 +111,10 @@ export function measurementRows(r: Reading): MeasurementRow[] {
     if (!entries.length) return [{ sensor: sensorLabel(name), label: 'Measurement', value: 'Unavailable', unit: '', status: state.status, sourceTime }];
     return entries.map(([key, v]) => {
       const rawUnit = r.units?.[key] ?? defaultUnits[key] ?? (key.endsWith('_c') ? '°C' : key.endsWith('_percent') ? '%' : '');
-      const unit = rawUnit === 'degC' ? '°C' : rawUnit.replace(' (unreliable)', '');
+      const unit = key === 'object_c' ? '°F' : rawUnit === 'degC' ? '°C' : rawUnit.replace(' (unreliable)', '');
       const label = key === 'heart_rate_bpm' ? (name === 'pulse' ? 'Optical heart rate' : 'ECG-derived heart rate') : fieldNames[key] ?? humanize(key);
-      return { sensor: sensorLabel(name), label, value: v === null ? 'Unavailable' : String(v), unit, status: state.status, sourceTime };
+      const value = key === 'object_c' ? (finite(v) === null ? 'Unavailable' : fahrenheit(finite(v)!).toFixed(1)) : v === null ? 'Unavailable' : String(v);
+      return { sensor: sensorLabel(name), label, value, unit, status: state.status, sourceTime };
     });
   });
 }

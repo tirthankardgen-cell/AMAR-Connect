@@ -129,8 +129,9 @@ not complete sender patient registration or the receiving gateway's uploads.
 **Current UI increment — 11 November 2026:** The sender screen now has a patient
 information header, a large vitals area with both waveforms, and compact
 environmental cards along the right edge. It uses Demo Patient / DEMO-001
-placeholders. The MLX90614 surface measurement appears under patient vitals as
-body temperature, explicitly labelled infrared surface. This deployed layout
+placeholders. The MLX90614 measurement appears under patient vitals as
+body temperature in Fahrenheit, with the infrared surface sensor named in the
+field detail. This deployed layout
 increment precedes the patient-selection/registration and Firebase work below.
 See [sender UI release notes](../../Sender/UI_UPDATE_NOTES.md) for verification.
 

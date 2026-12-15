@@ -59,6 +59,15 @@ test('patient and session references stay scoped and an old tab note appears onc
     assert.equal(v.care.length,1); assert.equal(v.readings.length,0);
   }
 });
+test('body temperature is shown in Fahrenheit while captures keep Celsius', () => {
+  const r=normalizeReading('a','r',{sensors:{mlx:{values:{object_c:37,ambient_c:25},status:'ready'}}})!;
+  const rows=measurementRows(r);
+  assert.equal(rows.find(v=>v.label==='Body temperature')?.value,'98.6');
+  assert.equal(rows.find(v=>v.label==='Body temperature')?.unit,'°F');
+  assert.equal(rows.find(v=>v.label==='Ambient temperature')?.value,'25');
+  assert.equal(rows.find(v=>v.label==='Ambient temperature')?.unit,'°C');
+  assert.equal(r.sensors.mlx!.values.object_c,37);
+});
 test('mobile registration stores digits as text and prior profiles remain readable', () => {
   assert.equal(validatePatientInput({name:'Sample',age:20,sex:'Other',mobile_number:' +1 (202) 555-0143 '}).mobile_number,'+12025550143');
   assert.throws(()=>validatePatientInput({name:'Sample',age:20,sex:'Other',mobile_number:'123 abc'}));

@@ -6,7 +6,7 @@ import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, Downloa
 import { staffRequest } from '@/lib/staff-client';
 import { useRecord } from '@/lib/use-patients';
 import { finite, initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
-import { captureLocation, careMetadata, careTitle, dateLabel, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type PatientReport, type RecordImage, type Visit } from '@/lib/patient-history';
+import { captureLocation, careMetadata, careTitle, dateLabel, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type PatientReport, type RecordImage, type Visit } from '@/lib/patient-history';
 import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
 import { DataMessage, LoadingPanel, StatusPill } from './ui';
@@ -115,7 +115,7 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
   const state = monitoringState(r, now), frozen = historical || state === 'recorded';
   const cards: [string, string, string, string][] = [
     ['Optical heart rate','pulse','heart_rate_bpm','bpm'], ['Estimated SpO₂','pulse','spo2_percent','%'],
-    ['Infrared surface temperature','mlx','object_c','°C'], ['ECG-derived heart rate','ecg','heart_rate_bpm','bpm'],
+    ['Body temperature','mlx','object_c','°F'], ['ECG-derived heart rate','ecg','heart_rate_bpm','bpm'],
     ['Candidate ECG rate · unreliable','ecg','candidate_bpm','bpm'], ['Weight','weight','weight',r.units?.weight ?? 'kg'],
     ['Height','height','height',r.units?.height ?? 'mm'],
   ];
@@ -123,7 +123,8 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
     <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(r)}</p>
     <div className="metric-cards">{cards.filter(([,s,k]) => r.sensors[s] && (k !== 'candidate_bpm' || finite(r.sensors.ecg?.values[k]) !== null)).map(([label,s,k,unit]) => {
       const sensor = r.sensors[s]!, fresh = frozen || sensorFresh(r, s as SensorName, now);
-      const value = fresh ? finite(sensor.values[k]) : null;
+      const sample = fresh ? finite(sensor.values[k]) : null;
+      const value = sample !== null && k === 'object_c' ? Math.round(fahrenheit(sample) * 10) / 10 : sample;
       return <div key={k+s}><span>{label}</span><strong>{value ?? '—'} <em>{unit}</em></strong><small>{fresh ? sensor.status : 'No recent sample'}</small></div>;
     })}</div>
     {(frozen || sensorFresh(r, 'ecg', now)) && r.waveforms.ecg && <Trace reading={r} kind="ecg"/>}
