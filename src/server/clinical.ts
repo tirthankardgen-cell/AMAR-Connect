@@ -54,11 +54,11 @@ async function staffGrants(staff: Staff) {
   const byPatient = new Map<string, Grant[]>();
   if (staff.role === 'super_admin') return byPatient;
   const targets = ['staff:' + staff.uid, ...staff.sites.map((s) => 'site:' + s)];
-  const query = db()
+  const snapshot = await db()
     .collection('patient_grants')
     .where('target', 'in', targets)
-    .orderBy(FieldPath.documentId());
-  for (const doc of await documents(query)) {
+    .get();
+  for (const doc of snapshot.docs) {
     const grant = doc.data() as Grant;
     if (!eligible(grant, staff)) continue;
     byPatient.set(grant.patient, [...(byPatient.get(grant.patient) ?? []), grant]);
@@ -119,7 +119,7 @@ export async function directory(staff: Staff, after: string) {
   if (!page.size) return { rows: [], next: null };
   const [grants, latest] = await Promise.all([
     staffGrants(staff),
-    db().getAll(...page.docs.map((d) => d.ref.collection('monitoring').doc('latest'))),
+    Promise.all(page.docs.map((d) => d.ref.collection('monitoring').doc('latest').get())),
   ]);
   const rows = [];
   for (const [i, doc] of page.docs.entries()) {
