@@ -8,7 +8,7 @@ const names = ['Demo Patient', 'Aanya Mehta', 'Arjun Rao', 'Meera Iyer',
 export const previewPatients: Patient[] = names.map((name, i) => ({
   id: `DEMO-${String(i+1).padStart(3, '0')}`, createdBy: i === 0 ? 'Sample registrar' : null, name, age: [32, 28, 46, 37, 54, 25, 41, 30][i],
   sex: i % 2 === 0 ? 'Male' : 'Female', registeredAt: captured - (i+1)*86400000,
-  deviceId: i < 3 ? `DEMO-SENDER-${i+1}` : null, ward: ['A', 'A', 'B', 'B', 'C', 'A', 'B', 'C'][i],
+  deviceId: i < 3 ? `DEMO-MODULE1-${i+1}` : null, ward: ['A', 'A', 'B', 'B', 'C', 'A', 'B', 'C'][i],
   bed: String(i+1).padStart(2, '0'), clinician: 'Sample clinician', contact: null, mobile: i === 0 ? '+1 202 555 0143' : null,
   notes: 'Fictional record for interface preview. Measurements and waveforms are sample data.',
 }));
@@ -30,7 +30,7 @@ function makeReading(patientId: string): Reading | null {
   if (index < 0 || index > 4) return null;
   return {
     id: 'sample-reading-0', submissionId: 'sample-reading-0', recordingMode: 'submitted_snapshot', operator: 'Sample operator A', patientId, sessionId: `DEMO-SESSION-${index+1}`,
-    deviceId: `DEMO-SENDER-${index+1}`, capturedAt: captured-index*120000,
+    deviceId: `DEMO-MODULE1-${index+1}`, capturedAt: captured-index*120000,
     receivedAt: captured+500, uploadedAt: captured+800,
     sensors: {
       ...(index === 0 ? { gps: { status: 'fix', ageSeconds: 0.2, capturedAt: captured - 200,
@@ -97,6 +97,6 @@ const sampleCare = [
 })!);
 export const previewCare = (id: string) => id === 'DEMO-001' ? sampleCare : [];
 const sampleSessions = [normalizeSession('DEMO-001', 'DEMO-SESSION-1', {
-  started_at: captured - 300000, ended_at: captured + 600000, device_id: 'DEMO-SENDER-1',
+  started_at: captured - 300000, ended_at: captured + 600000, device_id: 'DEMO-MODULE1-1',
 })!];
 export const previewSessions = (id: string) => id === 'DEMO-001' ? sampleSessions : [];

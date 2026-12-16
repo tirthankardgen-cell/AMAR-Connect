@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { metric, monitoringState, normalizePatient, normalizeReading, normalizeTranscript, sensorFresh, timestamp, waveformPath } from '../src/lib/model.ts';
 
 const now = Date.parse('2026-11-11T12:00:00Z');
-test('sender patient nomenclature is preserved for display and Firebase association', () => {
+test('Module 1 patient nomenclature is preserved for display and Firebase association', () => {
   const id='IMM-20261112-408DF0F0-00001';
   const p=normalizePatient(id,{patient_id:id,patient_code:id,name:'Patient',age:22,sex:'Male'});
   assert.equal(p.id,id);assert.equal(p.displayId,id);

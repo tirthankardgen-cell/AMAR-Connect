@@ -122,8 +122,8 @@ export function PublicHome() {
             <Radio />
             <h3>Sync when connected</h3>
             <p>
-              The receiver queues the visit and uploads it with the original capture time and operator
-              attribution.
+              The Module 0 gateway queues the visit and uploads it with the original capture time and
+              operator attribution.
             </p>
           </article>
           <article>
@@ -149,7 +149,7 @@ const contents = {
       ],
       [
         'At the gateway',
-        'The receiver keeps a durable queue for clinical records and original images. Capture time, source and signal quality travel with the record.',
+        'The Module 0 gateway keeps a durable queue for clinical records and original images. Capture time, source and signal quality travel with the record.',
       ],
       [
         'In the dashboard',
@@ -166,7 +166,7 @@ const contents = {
       ],
       [
         'The system',
-        'The main unit collects measurements. A detachable touchscreen guides the visit, a separate station measures height and weight, and a receiver handles cloud synchronization.',
+        'Modules 1, 2 and 3 make one AMAR Field Unit: the main unit collects measurements, a detachable touchscreen guides the visit, and a separate station measures height and weight. Module 0 is the gateway that handles cloud synchronization.',
       ],
       [
         'Development and validation',

@@ -6,7 +6,7 @@ Every record header offers **Edit** and **Delete**. Edit corrects the name, age,
 
 Visit history groups the saved captures, care decisions and image references by monitoring session. A visit with speech links to its speaker-labelled text in **Transcription**. Records missing a session ID appear under “Session unrecorded”. A patient can have a profile alone, a single measurement, speech, care notes, images supplied to the view, or any combination.
 
-An active doctor and the super admin open every registered patient. With no grant for a patient, the doctor reads the whole record but cannot export it. An explicit grant narrows that patient to its sections and visits and can permit the PDF. A grant with **all visits** also covers the whole record when the receiver stored no site on a session: an unverified session is attributed to the only authorized site for that patient. The super admin reviews the whole record for oversight; a revoked or expired grant closes a doctor's narrowed view again. Clinical reads and report releases are logged in `staff_audit`.
+An active doctor and the super admin open every registered patient. With no grant for a patient, the doctor reads the whole record but cannot export it. An explicit grant narrows that patient to its sections and visits and can permit the PDF. A grant with **all visits** also covers the whole record when the Module 0 gateway stored no site on a session: an unverified session is attributed to the only authorized site for that patient. The super admin reviews the whole record for oversight; a revoked or expired grant closes a doctor's narrowed view again. Clinical reads and report releases are logged in `staff_audit`.
 
 ## Firestore paths
 
@@ -23,7 +23,7 @@ All paths below are relative to `patients/{patient_id}`. The path's patient ID g
 | `transcripts/{event_uuid}` | Patient/session/device IDs, original `started_at`, optional `ended_at`, gateway receipt and upload times, language, transcription/diarization models, model version, quality, review state, optional original full text and segments. Each segment stores its text, session-scoped speaker ID, start/end offsets in milliseconds and optional quality. Legacy text without offsets is displayed with its time unrecorded. |
 | `care_events/{event_uuid}` | Patient/session/device IDs, capture, receipt and upload times, `category`, `text`, optional `recorded_by`, `model`, `model_version`, `review_status`, `language`, `quality` and `source_refs` identifying the evidence. |
 
-The receiver commits the session and event in one Firestore transaction. A retry uses the same document ID and preserves the first receipt/upload metadata. Older gateway `readings` containing Module 2 `note` or `input` text are also displayed. If the canonical event exists, the report includes the note once.
+The Module 0 gateway commits the session and event in one Firestore transaction. A retry uses the same document ID and preserves the first receipt/upload metadata. Older gateway `readings` containing Module 2 `note` or `input` text are also displayed. If the canonical event exists, the report includes the note once.
 
 ## Clinical entries
 

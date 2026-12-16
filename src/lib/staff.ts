@@ -136,7 +136,7 @@ export function accessMode(staff: Staff, grants: Grant[]): 'denied' | 'full' | '
   if (staff.role !== 'doctor') return 'denied';
   return grants.length ? 'granted' : 'full';
 }
-// The receiver does not write a site on gateway sessions. An all-visits grant
+// The Module 0 gateway does not write a site on sessions. An all-visits grant
 // therefore covers the patient's whole history: attribute an unverified session
 // to the only candidate site instead of hiding it. Limited grants stay scoped by
 // the visit list checked in visitPermission.

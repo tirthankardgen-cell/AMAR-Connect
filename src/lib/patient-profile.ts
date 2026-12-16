@@ -1,5 +1,5 @@
 export const PATIENT_SEXES = ['Female', 'Male', 'Other', 'Prefer not to say'] as const;
-// Separate registrar namespace; sender v2 uses its XBee address suffix.
+// Separate registrar namespace; Module 1 v2 uses its XBee address suffix.
 export const WEBSITE_REGISTRAR = '57454201';
 export type PatientInput = { name: string; age: number; sex: string; mobile_number?: string; created_by?: string };
 export type PatientProfile = PatientInput & {
