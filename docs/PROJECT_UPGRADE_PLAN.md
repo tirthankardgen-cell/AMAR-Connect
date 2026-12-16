@@ -1,7 +1,7 @@
 # Immortals — Two-Phase Project Upgrade Plan
 
 > Dated website implementation snapshot. In the complete workspace, the
-> [master project plan](../../docs/planning/IMMORTALS_MASTER_PROJECT_DOCUMENT_v2.md) is the
+> [master project plan](../../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md) is the
 > main plan for the whole project. Parent-component links below apply to that
 > workspace; those components and the master are distributed separately from
 > this standalone website repository.
@@ -57,8 +57,8 @@ the earlier proposal to use UUIDs as the primary/displayed patient ID. Duplicate
 names remain distinct. Submission and monitoring-session IDs are separate UUIDs.
 
 The laptop parent folder is unchanged. New releases are in `Sender_v2` and
-`Receiver_v2`; deployed folders are `/home/pi/Desktop/Immortals_Monitor_v2` and
-`/home/pi/Desktop/Immortals_Receiver_v2`. Original versions are preserved. See
+`Receiver_v2`; deployed folders are `/home/pi/Desktop/AMAR_Monitor_v2` and
+`/home/pi/Desktop/AMAR_Receiver_v2`. Original versions are preserved. See
 [sender v2](../../Sender_v2/README.md), [gateway v2](../../Receiver_v2/README.md), and
 [patient protocol](../../Sender_v2/ZIGBEE_PROTOCOL.md).
 
@@ -116,8 +116,8 @@ See [Sender project](../../Sender/project.md), [Receiver project](../../Receiver
 ## Phase 1 — Patient UI, Firebase gateway, and website
 
 **Website delivery — 12 November 2026:** The standalone project is in `Website`
-and is published at <https://immortals-dashboard.vercel.app> from
-<https://github.com/tirthankardgen-cell/Immortals-dashboard>. It includes patient
+and is published at <https://amar-connect.vercel.app/> from
+<https://github.com/tirthankardgen-cell/AMAR-Connect>. It includes patient
 lists, patient details, prominent vitals/waveforms, compact environmental cards,
 history, and a reserved Transcripts view. Firebase Authentication and restricted
 Firestore reads are configured; all browser writes are denied. The final build,
@@ -593,10 +593,10 @@ and accessible from the patient's website Transcripts option alongside vitals.
 | Gateway runtime configuration | `/home/pi/.config/immortals/firebase.json` |
 | Gateway Admin SDK credential | The private JSON file named by `credential_path` in that configuration; alternatively `GOOGLE_APPLICATION_CREDENTIALS` or Application Default Credentials |
 | Gateway credential permissions | Directory `0700`, credential files `0600`, outside the sender/receiver source folders |
-| Website environment | Laptop `Website/.env.local`; matching `NEXT_PUBLIC_*` variables configured in Vercel |
-| GitHub repository and branch | https://github.com/tirthankardgen-cell/Immortals-dashboard, `main` |
+| Website environment | `AMAR-Connect/.env.local`; matching `NEXT_PUBLIC_*` variables configured in Vercel |
+| GitHub repository and branch | https://github.com/tirthankardgen-cell/AMAR-Connect, `main` |
 | Vercel project and scope | `immortals-dashboard`, `tirthankar-s` |
-| Production website | https://immortals-dashboard.vercel.app |
+| Production website | https://amar-connect.vercel.app/ |
 | Current patient access | Public viewing, validated creation, and confirmed cloud deletion; sign-in optional |
 
 Firebase console: https://console.firebase.google.com/project/immortals-3/overview.

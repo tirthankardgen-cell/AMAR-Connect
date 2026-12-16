@@ -4,7 +4,7 @@ Append an entry in the same commit as every website repository change, following
 AGENTS.md. Include date, time, Asia/Calcutta timezone, author, paths, what changed,
 why it was needed, why the decision was chosen, validation/evidence, limitations
 and recovery. Preserve previous entries and never record credentials/patient data.
-When embedded in Immortals, also update the central project development log.
+When embedded in the full AMAR workspace, also update the central project development log.
 
 ## 2026-11-17 — Project documentation links and development logging
 
@@ -216,3 +216,13 @@ When embedded in Immortals, also update the central project development log.
 - **Validation** With Node 26.13.0 first on `PATH`: `npm run typecheck` and `npm run lint` passed, `node --test "tests/*.test.ts"` passed 30 tests including the new `body temperature is shown in Fahrenheit while captures keep Celsius` case (37 °C → 98.6 °F, `object_c` still 37), and the optimized Next.js 16.4.6 build completed. The default Node on the laptop is 20.16.0, and Next resolves a child `node` from `PATH` for CSS compilation, so a build without the Node 26 directory first fails with an ESM `require` error in Tailwind's loader.
 - **Known gaps and risks** The website was not redeployed from this checkout, so the live deployment still shows the previous labels until the next push and Vercel rollout. No browser or production data check was made for the Fahrenheit rendering. The master plan's infrared surface-temperature interpretation requirement still applies; a dated display exception was added to the master and the UI workflow specification, and clinical validation remains open.
 - **Rollback and recovery** Revert the named files; stored `object_c` values, Firestore documents and the rules are unchanged, so no data recovery is needed and the previous Celsius labels return with the code.
+
+### Canonical AMAR-Connect repository links
+
+- **Date, time and author** 2026-12-16 20:44:06 +05:30 (Asia/Calcutta, UTC+05:30), OpenCode, during the owner-requested repository-wide organization and publication.
+- **Changed paths** `README.md`, `AGENTS.md`, `docs/PROJECT_UPGRADE_PLAN.md`, `src/components/public-site.tsx`, `docs/development.md`; the local `origin` remote was updated to `https://github.com/tirthankardgen-cell/AMAR-Connect.git`.
+- **What changed** Active website documentation now points the master plan at `../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md` (and the dated upgrade snapshot at `../../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md`), the GitHub repository and branch at `AMAR-Connect` `main`, the production site at `https://amar-connect.vercel.app/`, and the deployed device folders at their AMAR paths. The Public Health contact button now links to `https://github.com/tirthankardgen-cell/AMAR/issues` instead of the old `Immortals/issues`. The development-log header now says the complete AMAR workspace. Historical dated entries and the real Vercel project name `immortals-dashboard` are preserved.
+- **Why and decision** The project and both GitHub repositories use the canonical `AMAR` and `AMAR-Connect` names; old URLs redirect, but active navigation should not depend on redirects. Only current links and labels were changed, leaving dated historical evidence and cloud resource identifiers intact. The remote was changed with `git remote set-url origin` so future pushes target the canonical repository.
+- **Validation** With the bundled Node 26.13.1 first on `PATH`, `npm.cmd run check` passed: ESLint, `tsc --noEmit`, 30 unit tests and the optimized Next.js 16.4.6 production build all completed. No browser, hosted deployment, Firebase or patient-data operation was performed for this link cleanup.
+- **Known gaps and risks** The pushed website needs its normal Vercel rollout before the production contact link shows the new repository; the live site and GitHub redirects were not re-probed here.
+- **Rollback and recovery** Revert this commit and push; restore the previous `origin` URL only if the old `Immortals-dashboard.git` remote is intentionally required. No data, rules or cloud configuration changed.

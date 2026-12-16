@@ -203,7 +203,7 @@ export function PublicInfo({ section }: { section: keyof typeof contents | 'cont
               For device and software enquiries, use the AMAR project’s GitHub channel. For patient
               records or staff invitations, contact the administrator at your screening site.
             </p>
-            <a className="button primary" href="https://github.com/tirthankardgen-cell/Immortals/issues">
+            <a className="button primary" href="https://github.com/tirthankardgen-cell/AMAR/issues">
               Project enquiries <ArrowRight size={16} />
             </a>
             <p className="muted">Keep patient information out of public enquiries.</p>

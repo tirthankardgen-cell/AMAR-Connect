@@ -9,7 +9,7 @@ The public home introduces offline field screening. Visitors can explore the fic
 The clinical patient directory is a continuous, searchable list of every registered patient for active doctors and the super admin. Open a patient and use the left panel to switch between **Patient profile**, **Latest readings**, **Visit history** and **Transcription**. The record header offers **Edit** for the name, age, sex or mobile number and **Delete** after typing the patient ID. Both are audited and available to active doctors and the super admin. The profile shows the patient's mobile number. Visit history groups measurements, ECG and optical waveforms, clinician decisions, AI suggestions, treatment outcomes and available prescription or injury images by visit. A doctor reads the whole record; an authorization narrows sections or visits only when the administrator records a limited grant, and export always needs the grant's export permission. The super admin reviews the whole record for oversight. Transcription shows the original speaker-labelled text. With complete export permission, **Download full PDF** on any view exports the whole record, including capture-time graphs and a machine-readable attachment. See the [patient history and Firestore contract](docs/PATIENT_HISTORY.md).
 
 In the complete AMAR workspace, the
-[master project plan](../docs/planning/IMMORTALS_MASTER_PROJECT_DOCUMENT_v2.md) governs the
+[master project plan](../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md) governs the
 whole project. The [bundled two-phase document](docs/PROJECT_UPGRADE_PLAN.md)
 is a dated website implementation snapshot. The wider master document and Pi
 components are distributed separately from this standalone website repository.
@@ -68,7 +68,7 @@ The standalone repository root is the Vercel project root. The public home, prod
 
 Production and staging share Firebase project `immortals-3`. Production uses the original database, bucket and staff sign-in directory. The protected pilot branch uses the `staff-staging` database, a dedicated bucket, an Identity Platform tenant and separate service accounts. The public demo uses bundled fictional records. [Environment settings, administrator sign-in and release commands](docs/STAFF_ACCESS.md#hosted-pilot-and-cutover)
 
-[Website repository](https://github.com/tirthankardgen-cell/Immortals-dashboard) · [AMAR Connect production website](https://amar-connect.vercel.app/)
+[Website repository](https://github.com/tirthankardgen-cell/AMAR-Connect) · [AMAR Connect production website](https://amar-connect.vercel.app/)
 
 ## Validation
 
