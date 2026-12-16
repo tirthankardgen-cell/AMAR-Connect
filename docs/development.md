@@ -248,3 +248,14 @@ When embedded in the full AMAR workspace, also update the central project develo
 - **Validation** `npm.cmd run check` passed through the parent `tools/project/run_checks.ps1 -Only workspace,receiver,patient,gateway,speech,website` run: ESLint, `tsc --noEmit`, 30 unit tests and the optimized Next.js 16.4.6 production build all passed. No browser, hosted deployment, Firebase or patient-data operation was performed.
 - **Known gaps and risks** The website was not pushed or redeployed, so the live site keeps the old wording until its next normal Vercel rollout. No real hardware, Pi or cloud acceptance was checked.
 - **Rollback and recovery** Revert this commit and push; the previous website revision is `3eb7296`. No data, rules or cloud configuration changed, so no data recovery is needed.
+
+## 2026-12-16 - Update dated snapshot links after module root renames
+
+- **Date, time and author** 2026-12-16 23:51:11 +05:30 (Asia/Calcutta, UTC+05:30), OpenCode, after renaming the parent component roots to module names.
+- **Changed paths** `docs/PROJECT_UPGRADE_PLAN.md`, `docs/development.md`.
+- **What changed** The dated snapshot's relative links now target the renamed parent folders: `Sender/` -> `Module1/`, `Receiver/` -> `Module0/`, `Sender_v2/` -> `Module1_v2/` and `Receiver_v2/` -> `Module0_v2/`. Historical snapshot prose and earlier log entries were preserved.
+- **Why needed** The parent folders now use module names only, so the old relative links no longer resolved and workspace link validation failed.
+- **Why this decision** Only broken link targets were updated; the dated snapshot remains historical evidence and was not rewritten.
+- **Validation** Parent `tools/project/check_workspace.py` passed after the link repair (8 components, 45 documents, 370 local links). `tools/project/run_checks.ps1 -Only website` passed ESLint, TypeScript, 30 unit tests and the Next.js 16.4.6 production build. `git diff --check` passed in this repository.
+- **Known gaps and risks** No website deployment or Vercel rollout was performed; the live site is unchanged.
+- **Rollback and recovery** Revert this commit; restore the previous link targets only if the parent folders are renamed back. No data or cloud configuration changed.

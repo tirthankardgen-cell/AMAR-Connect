@@ -59,8 +59,8 @@ names remain distinct. Submission and monitoring-session IDs are separate UUIDs.
 The laptop parent folder is unchanged. New releases are in `Sender_v2` and
 `Receiver_v2`; deployed folders are `/home/pi/Desktop/AMAR_Monitor_v2` and
 `/home/pi/Desktop/AMAR_Receiver_v2`. Original versions are preserved. See
-[sender v2](../../Sender_v2/README.md), [gateway v2](../../Receiver_v2/README.md), and
-[patient protocol](../../Sender_v2/ZIGBEE_PROTOCOL.md).
+[sender v2](../../Module1_v2/README.md), [gateway v2](../../Module0_v2/README.md), and
+[patient protocol](../../Module1_v2/ZIGBEE_PROTOCOL.md).
 
 Persistent outboxes retain patient association and original capture times.
 Gateway acceptance means durable local storage; Firebase completion is a
@@ -109,9 +109,9 @@ The current source and release notes describe:
 - **Current transport:** a live Zigbee protocol with independent acquisition,
   radio, and display workers, plus explicit freshness and signal-quality handling.
 
-See [Sender project](../../Sender/project.md), [Receiver project](../../Receiver/project.md),
-[current release notes](../../Receiver/UPGRADE_NOTES.md), and
-[current Zigbee protocol](../../Receiver/ZIGBEE_PROTOCOL.md) for the existing implementation.
+See [Sender project](../../Module1/project.md), [Receiver project](../../Module0/project.md),
+[current release notes](../../Module0/UPGRADE_NOTES.md), and
+[current Zigbee protocol](../../Module0/ZIGBEE_PROTOCOL.md) for the existing implementation.
 
 ## Phase 1 — Patient UI, Firebase gateway, and website
 
@@ -133,7 +133,7 @@ placeholders. The MLX90614 measurement appears under patient vitals as
 body temperature in Fahrenheit, with the infrared surface sensor named in the
 field detail. This deployed layout
 increment precedes the patient-selection/registration and Firebase work below.
-See [sender UI release notes](../../Sender/UI_UPDATE_NOTES.md) for verification.
+See [sender UI release notes](../../Module1/UI_UPDATE_NOTES.md) for verification.
 
 ### 1. Target architecture
 
