@@ -2,7 +2,7 @@
 
 AMAR Connect is the web platform for **AMAR — Automated Medical Assessment & Recording**. AMAR Clinical serves clinicians, AMAR Centre serves hospital and screening centre operators, and AMAR Command serves the central administrator. Government departments can find the project contact through AMAR Public Health while department reporting is planned.
 
-The website bundles its artwork. From this checkout, `node scripts/generate-brand-assets.mjs` rebuilds the wordmark, ECG lockup, sharing card and app icons from the three original PNGs in the parent project. A standalone checkout can pass the directory containing those originals as the script argument. The home page shows the Module 2 interface rendered locally at 1024 × 600.
+The website bundles its artwork. From this checkout, `node scripts/generate-brand-assets.mjs` rebuilds the wordmark, ECG lockup, sharing card and app icons from the three brand source PNGs in the parent workspace at [`../docs/planning/ui/README.md`](../docs/planning/ui/README.md). A standalone checkout can pass the directory containing those originals as the script argument. The home page shows the Module 2 interface rendered locally at 1024 × 600.
 
 The public home introduces offline field screening. Visitors can explore the fictional demo. Invited doctors, administrators and device operators enter their own workspaces through staff sign-in. [Doctor profile creation and staff setup](docs/STAFF_ACCESS.md)
 

@@ -2,10 +2,10 @@
 import { join } from 'node:path';
 import sharp from 'sharp';
 
-const source = process.argv[2] ?? '..';
-const wordmark = join(source, 'AMAR+ Medical Technology Logo.png');
-const lockup = join(source, 'AMAR Medical Logo with ECG Accent.png');
-const icon = join(source, 'amar-favicon.png');
+const source = process.argv[2] ?? join('..', 'docs', 'planning', 'ui', 'brand');
+const wordmark = join(source, 'amar-wordmark.png');
+const lockup = join(source, 'amar-lockup-ecg.png');
+const icon = join(source, 'amar-app-icon.png');
 
 // Keep the complete wordmark and cross for navigation. The ECG lockup includes the full name.
 await sharp(wordmark).extract({ left: 448, top: 184, width: 1316, height: 273 })
