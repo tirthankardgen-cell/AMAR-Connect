@@ -18,7 +18,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
     <PublicSite loginPage>
       <div className="login-wrap">
         {staffSignInAvailable() ? (
-          <Suspense fallback={<p>Opening staff sign-in…</p>}>
+          <Suspense fallback={<div className="public-form surface login-card" aria-busy="true" />}>
             <RestoreStaff destination={privateDestination(query.next)} />
             <StaffLogin tenantId={process.env.STAFF_AUTH_TENANT_ID || null} />
           </Suspense>

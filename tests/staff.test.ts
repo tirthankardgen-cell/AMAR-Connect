@@ -8,6 +8,7 @@ import {
   intakeRoles,
   requestRole,
   needsPhone,
+  STAFF_PHONE_MFA_ENABLED,
   staffTitle,
   membership,
   eligible,
@@ -78,9 +79,13 @@ test('a self-request cannot select administration or change the detailed sign-in
   assert.throws(() => requestRole('super_admin'));
   assert.throws(() => requestRole('unrecognized'));
   assert.equal(requestRole('clinical_expert').role, 'doctor');
-  assert.equal(needsPhone('doctor', true), false);
-  assert.equal(needsPhone('doctor'), true);
-  assert.equal(needsPhone('super_admin', true), true);
+  assert.equal(STAFF_PHONE_MFA_ENABLED, false);
+  assert.equal(needsPhone('doctor'), false);
+  assert.equal(needsPhone('super_admin'), false);
+  assert.equal(needsPhone('super_admin', true), false);
+  assert.equal(needsPhone('doctor', true, true), false);
+  assert.equal(needsPhone('doctor', false, true), true);
+  assert.equal(needsPhone('super_admin', true, true), true);
   assert.equal(doctorProfile({name:'Applicant'}, 'doctor', true).registration, '');
 });
 test('clinical experts share the clinical approval gate and centre users retain intake scope', () => {

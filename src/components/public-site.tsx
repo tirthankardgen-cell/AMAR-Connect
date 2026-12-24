@@ -152,7 +152,7 @@ const contents = {
       ],
       [
         'In the dashboard',
-        'Staff sign in with a verified work email. Approved clinicians can open patient records and download a PDF when consent covers the complete report.',
+        'Staff sign in with a verified work email or Google account. Approved clinicians can open patient records and download PDF reports.',
       ],
     ],
   },
@@ -182,7 +182,7 @@ const contents = {
       ],
       [
         'Staff and patient records',
-        'Staff profiles include a work identity, assigned clinics and any professional details supplied. Approved clinical staff can view registered patients. Patient permissions can restrict the visits and sections they see. A full report requires separate export authorization.',
+        'Staff profiles include a work identity, assigned clinics and any professional details supplied. Approved clinical staff can view registered patients and download PDF reports for their authorized view. Patient permissions can restrict the visits and sections they see.',
       ],
       [
         'Reports and enquiries',

@@ -1,4 +1,5 @@
 import { bootstrapExistingAdmin, issueInvite } from '../src/server/staff.ts';
+import { STAFF_PHONE_MFA_ENABLED } from '../src/lib/staff.ts';
 import { projectId, staffAuth } from '../src/server/firebase.ts';
 const [email, origin, confirmProject, uid] = process.argv.slice(2);
 if (!email || !origin || confirmProject !== projectId())
@@ -15,13 +16,15 @@ if (projectId().startsWith('demo-')) {
   const auth = staffAuth();
   if ('projectConfigManager' in auth) {
     await auth.projectConfigManager().updateProjectConfig({
-      multiFactorConfig: { state: 'ENABLED', factorIds: ['phone'] },
+      multiFactorConfig: STAFF_PHONE_MFA_ENABLED
+        ? { state: 'ENABLED', factorIds: ['phone'] }
+        : { state: 'DISABLED', factorIds: [] },
     });
   }
 }
 if (uid) {
   await bootstrapExistingAdmin(email, uid);
-  console.log('The verified account can sign in at ' + url.href + ' and complete multifactor verification.');
+  console.log('The verified account can sign in at ' + url.href + '.');
 } else {
   url.hash = 'invite=' + (await issueInvite(null, { email, role: 'super_admin', sites: [] }));
   console.log('Deliver this one-time invitation privately to the designated administrator. It expires in seven days.');

@@ -120,8 +120,10 @@ export function requestRole(value: unknown) {
     reject(400, 'invalid', 'Choose a clinical or centre role.');
   return membership(value);
 }
-export function needsPhone(role: Role, byRequest = false) {
-  return role === 'super_admin' || (role === 'doctor' && !byRequest);
+// Two-step SMS verification is disabled for now and kept for a future update.
+export const STAFF_PHONE_MFA_ENABLED = false;
+export function needsPhone(role: Role, byRequest = false, enabled = STAFF_PHONE_MFA_ENABLED) {
+  return enabled && (role === 'super_admin' || (role === 'doctor' && !byRequest));
 }
 export function privateDestination(raw: unknown): string {
   if (typeof raw !== 'string' || /[\\\r\n]/.test(raw)) return '/dashboard';

@@ -106,7 +106,7 @@ before(async () => {
   });
   await staffAuth()
     .projectConfigManager()
-    .updateProjectConfig({ multiFactorConfig: { state: 'ENABLED', factorIds: ['phone'] } });
+    .updateProjectConfig({ multiFactorConfig: { state: 'DISABLED', factorIds: [] } });
   await db().doc('staff_setup/first_admin').delete();
   const token = await issueInvite(null, { email: email('admin'), role: 'super_admin', sites: [] });
   await makeUser(email('admin'), '101');
@@ -185,7 +185,7 @@ test('direct patient, doctor, grant, audit, counter and original access is close
     await assertFails(getBytes(object));
   }
 });
-test('invitations require the verified matching work email and a fresh MFA session, then clinician approval', async () => {
+test('invitations require the verified matching work email, then clinician approval without SMS 2FA', async () => {
   const address = email('doctor'),
     invite = await issueInvite(admin.uid, { email: address, role: 'doctor', sites: [siteA] });
   const wrong = await makeUser(email('uninvited'), null);
@@ -200,22 +200,6 @@ test('invitations require the verified matching work email and a fresh MFA sessi
     'verify_email',
   );
   await staffAuth().updateUser(user.uid, { emailVerified: true });
-  await rejectCode(
-    async () => startSession({ ...professional, idToken: await idToken(address), invite }),
-    'mfa_required',
-  );
-  await staffAuth().updateUser(user.uid, {
-    multiFactor: {
-      enrolledFactors: [
-        {
-          factorId: 'phone',
-          phoneNumber: '+16505550102',
-          uid: randomUUID(),
-          enrollmentTime: new Date().toUTCString(),
-        },
-      ],
-    },
-  });
   const result = await startSession({
     ...professional,
     idToken: await idToken(address),

@@ -6,11 +6,11 @@
 2. Confirm your name, choose **Doctor**, **Clinical expert** or **Centre user**, then choose **Send request**. Pending staff can see their status and account only. They cannot request administrator privileges.
 3. In **AMAR Command → Team & access → Team**, review **Access requests**. Choose the clinic or camp and select **Approve**, or select **Decline** to disable the request. A single site is preselected. When no site exists, enter its name here. The pending workspace updates on focus or within 30 seconds while visible.
 
-Doctors and clinical experts use AMAR Clinical and share clinical permissions. Centre users work in AMAR Centre with device operator permissions. Changes to a clinical name require a new approval. Existing administrators retain phone verification.
+Doctors and clinical experts use AMAR Clinical and share clinical permissions. Centre users work in AMAR Centre with device operator permissions. Changes to a clinical name require a new approval. Two-step SMS verification (`STAFF_PHONE_MFA_ENABLED` and `src/components/phone-verification.tsx`) is disabled for now and preserved for a future update.
 
 ## Staying signed in
 
-A successful staff sign-in persists in the same browser profile using the Firebase SDK. The server issues a renewable 14-day HTTP-only cookie. On expiry, the browser restores the workspace using a fresh Firebase ID token. The server verifies revocation, tenant, identity, membership, applicable second factor and administrative invalidation. Pending users remain pending during renewal. Failed sign-ins cannot create a remembered membership.
+A successful staff sign-in persists in the same browser profile using the Firebase SDK. The server issues a renewable 14-day HTTP-only cookie. On expiry, the browser restores the workspace using a fresh Firebase ID token. The server verifies revocation, tenant, identity, membership and administrative invalidation. Pending users remain pending during renewal. Failed sign-ins cannot create a remembered membership.
 
 Always select **Sign out** before leaving a shared device. This clears the remembered account and browser session, deletes its server entry and notifies other open workspace tabs. Clearing browser storage, private browsing, account disablement and revoked credentials can require a new sign-in. Sign out when connected and wait for the sign-in screen.
 
@@ -18,7 +18,7 @@ Always select **Sign out** before leaving a shared device. This clears the remem
 
 The pilot uses verified identity and an administrator decision for requests. Before clinical production, revisit credential checks, multi-factor enrollment for requested roles, access reviews, shared-device session policy, recovery, retention and field acceptance. Keep patient consent and export authorization in place during the pilot.
 
-**Invitations → Detailed invitation** remains available for existing processes, multi-site assignments and administrators. Share the one-time link privately. Links expire in seven days. Invited clinical staff provide professional details and a verification reference is required for activation. Existing detailed clinical and administrator sign-ins retain their phone factor. On first enrollment, verify the phone and sign in again. Existing password users can select **Use my existing sign-in**.
+**Invitations → Detailed invitation** remains available for existing processes, multi-site assignments and administrators. Share the one-time link privately. Links expire in seven days. Invited clinical staff provide professional details and a verification reference is required for activation. Two-step SMS verification is currently disabled (preserved behind `STAFF_PHONE_MFA_ENABLED` for a future release). Existing password users can select **Use existing sign-in**.
 
 ## Patient access
 
@@ -72,7 +72,7 @@ Run `npm run dev`. Issue the first invitation from an administrator's terminal. 
 node --env-file=.env.local scripts/bootstrap-staff.ts administrator@example.invalid http://127.0.0.1:3000 demo-immortals
 ```
 
-For a designated **existing** verified Firebase account, append its UID after the project argument. The trusted command matches its email, UID and active status, binds the first-admin record transactionally, and can be retried. The owner opens **AMAR Command**, chooses **Continue with Google**, enrolls a phone with country code, and signs in again to verify the second factor. **Forgot password?** sends a recovery email for password accounts. A lost second factor requires identity verification through the organization's recovery process. [Production administrator login](https://amar-connect.vercel.app/login?role=admin)
+For a designated **existing** verified Firebase account, append its UID after the project argument. The trusted command matches its email, UID and active status, binds the first-admin record transactionally, and can be retried. The owner opens **AMAR Command** and signs in with Google or a verified work email (two-step phone verification is disabled for now and retained for a future update). **Forgot password?** sends a recovery email for password accounts. [Production administrator login](https://amar-connect.vercel.app/login?role=admin)
 
 ## Hosted pilot and cutover
 
@@ -85,7 +85,7 @@ For a designated **existing** verified Firebase account, append its UID after th
 | Preview of `codex/staff-profile-pilot` | `staff-staging` | `immortals-3-staff-staging` | The provisioned `staff-staging-…` Identity Platform tenant |
 
 - Set `NEXT_PUBLIC_FIREBASE_PROJECT_ID` and `STAFF_FIREBASE_PROJECT_ID` to the project ID. Each target has its own sensitive `STAFF_IDENTITY_CREDENTIALS` and `STAFF_RECORDS_CREDENTIALS` in Vercel. The `immortals-web-{prod,stage}-records` accounts have database-conditioned Firestore access and object access on their respective buckets. The corresponding `-auth` accounts issue session cookies. Staging user lookup is bound to its tenant. Identity Platform also requires `firebaseauth.users.createSession` at project scope for tenant cookie issuance. The website checks the token's tenant and the session's entry in its own database. Other preview branches have no private staff credentials. The field gateway retains its own service identity.
-- Email/password and Google sign-in are configured. Production SMS MFA is enabled for India. The owner or an authorized administrator can review the SMS region policy for staff in another country. Production access grants require real verification and consent references. Use fictional accounts and grants in staging.
+- Email/password and Google sign-in are configured. Two-step SMS MFA is currently disabled at both the application (`STAFF_PHONE_MFA_ENABLED = false`) and Firebase Identity Platform (`multiFactorConfig.state = 'DISABLED'`) layers while preserving enrolled phone numbers and `src/components/phone-verification.tsx` for a future update. Production access grants require real verification and consent references. Use fictional accounts and grants in staging.
 - Add a bucket lifecycle **Delete** action with minimum object age one day and prefix `staff-intake-parts/`. Merge this rule with existing lifecycle settings. Completed uploads remove their temporary part immediately. The lifecycle handles interrupted larger uploads. Firestore TTL can clean expired `staff_sessions` using `expiresAt`.
 - Run `npm run check` and `npm run test:rules`. Exercise invitation, email and phone verification, pending approval, two sites, revocation, original-media access, an exported report and operator intake in staging. Verify Module 0 gateway write/replay and original transfer on the intended gateway.
 - The first production administrator was bound to the verified account designated by the owner. Before issuing clinical access, review clinician credentials, consent authority, sites and historical visit mappings. The organization still owns account recovery procedures, retention periods and deletion policy.
