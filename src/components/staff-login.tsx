@@ -3,7 +3,7 @@ import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
-import { Stethoscope, Tablet } from 'lucide-react';
+import { ShieldCheck, Stethoscope, Tablet } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   getMultiFactorResolver,
@@ -12,13 +12,12 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signOut,
   type User,
   type MultiFactorError,
 } from 'firebase/auth';
-import { loginAuth } from '@/lib/staff-auth';
-import { portalNames, privateDestination, roleNames, signInPortal, type Role, type Staff } from '@/lib/staff';
-import { staffRequest } from '@/lib/staff-client';
+import { beginLogin } from '@/lib/staff-auth';
+import { portalNames, privateDestination, signInPortal, staffTitles, type StaffTitle, type Role, type Staff } from '@/lib/staff';
+import { rememberStaff, staffRequest } from '@/lib/staff-client';
 import type { PhoneFactor } from './phone-verification';
 const PhoneVerification = dynamic(() => import('./phone-verification'), {
   ssr: false, loading: () => <p role="status" className="public-form surface">Opening phone verification…</p>,
@@ -38,14 +37,17 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
       () => ' ',
     ).trim();
   const [step, setStep] = useState<
-    'credentials' | 'email' | 'profile' | 'recovery' | 'invitation'
+    'credentials' | 'request' | 'email' | 'profile' | 'recovery' | 'invitation'
   >('credentials');
   const requested = query.get('role');
   const destination = privateDestination(query.get('next'));
   const portal = signInPortal(requested, destination);
+  const [register, setRegister] = useState(false);
+  const [titleChoice, setTitleChoice] = useState<StaffTitle>('doctor');
   const [existing, setExisting] = useState(false),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState('');
+  const creating = invite ? !existing : register && portal !== 'super_admin';
   const [profile, setProfile] = useState({ name: '', specialty: '', registration: '', council: '' }),
     [role, setRole] = useState<Role>('doctor');
   const [busy, setBusy] = useState(false),
@@ -57,6 +59,10 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
   function choosePortal(value: 'doctor' | 'operator' | 'admin') {
     const url = new URL(location.href);
     url.searchParams.set('role', value);
+    setRegister(false);
+    if (value !== 'admin' && destination.startsWith('/dashboard/admin') ||
+        value !== 'operator' && destination.startsWith('/dashboard/operations') ||
+        value === 'operator' && destination.startsWith('/dashboard/patients')) url.searchParams.delete('next');
     window.history.replaceState(null, '', url);
     setPassword('');
     setError('');
@@ -72,15 +78,23 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
       const { staff } = await staffRequest<{ staff: Staff }>('/api/staff/session', {
         idToken: await u.getIdToken(true),
         invite,
-        ...(!invite && { loginRole: portal }),
+        ...(step === 'request' ? { action: 'request', title: titleChoice } : !invite && { loginRole: portal }),
         ...profile,
       });
-      await signOut(await loginAuth(tenantId));
+      await rememberStaff();
       setPassword('');
       location.replace(
-        staff.status === 'pending' ? '/dashboard/profile' : destination,
+        staff.status === 'pending' || step === 'request' ? '/dashboard' : destination,
       );
     } catch (e) {
+      if (!invite && errorCode(e) === 'request_access') {
+        setTitleChoice(portal === 'device_operator' ? 'device_operator' : 'doctor');
+        setProfile({ ...profile, name: u.displayName?.trim().slice(0,80) || '' });
+        setEmail(u.email || '');
+        setPassword('');
+        setStep('request');
+        return;
+      }
       if (errorCode(e) === 'mfa_required') {
         setFactor({ kind: 'enroll', user: u });
         return;
@@ -104,7 +118,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
     setError('');
     setNote('');
     try {
-      const auth = await loginAuth(tenantId);
+      const auth = await beginLogin(tenantId);
       if (step === 'recovery') {
         await sendPasswordResetEmail(auth, email);
         setNote('If this email has a staff sign-in, check the inbox for recovery instructions.');
@@ -123,10 +137,10 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           provider.setCustomParameters({ prompt: 'select_account' });
           const credential = google
             ? await signInWithPopup(auth, provider)
-            : invite && !existing
+            : creating
               ? await createUserWithEmailAndPassword(auth, email, password)
               : await signInWithEmailAndPassword(auth, email, password);
-          if (!credential.user.emailVerified && invite && !existing && !google) {
+          if (!credential.user.emailVerified && creating && !google) {
             await sendEmailVerification(credential.user);
             setNote('Check your inbox for the verification link.');
           }
@@ -141,7 +155,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
         if (!user.current.emailVerified)
           throw Error('The work email has not been verified yet. Open the link in your inbox.');
         await enter(user.current);
-      } else if (step === 'profile') {
+      } else if (step === 'profile' || step === 'request') {
         if (!user.current) throw Error('Sign in again.');
         await enter(user.current);
       }
@@ -152,7 +166,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           'auth/invalid-credential': 'The email or password could not be verified.',
           'auth/weak-password': 'Use a longer password.',
           'auth/email-already-in-use':
-            'This email already has a sign-in. Choose “Use my existing sign-in”.',
+            invite ? 'This email already has a sign-in. Choose “Use my existing sign-in”.' : 'This email already has an account. Return to sign-in.',
           'auth/popup-blocked': 'Allow the Google sign-in window and try again.',
           'auth/popup-closed-by-user': 'The sign-in window was closed. You can try again.',
           'auth/unauthorized-domain': 'This website domain needs to be configured for staff sign-in.',
@@ -176,13 +190,13 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
         setError(''); setPassword(''); setNote(message || '');
       }} />;
   }
-  const title = step === 'invitation' ? 'Open your invitation' : step === 'recovery'
+  const title = step === 'request' ? 'Request access' : step === 'invitation' ? 'Open your invitation' : step === 'recovery'
       ? 'Recover your sign-in'
       : step === 'profile'
-        ? 'Create your ' + (role === 'doctor' ? 'doctor profile' : 'staff profile')
+        ? role === 'doctor' ? 'Professional details' : 'Complete your profile'
         : step === 'email'
           ? 'Verify your work email'
-          : invite ? (existing ? 'Continue with your invitation' : 'Accept your staff invitation') : portalNames[portal];
+          : invite ? (existing ? 'Continue with your invitation' : 'Accept your staff invitation') : creating ? 'Create an account' : portalNames[portal];
   return (
     <section className={'public-form surface' + (step === 'credentials' && !invite ? ' login-credentials' : '')}
       aria-labelledby="login-heading">
@@ -194,25 +208,38 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           <button type="button" disabled={busy} aria-pressed={portal === 'device_operator'} onClick={() => choosePortal('operator')}>
             <Tablet size={18} aria-hidden="true" /> Centre
           </button>
+          <button type="button" disabled={busy} aria-pressed={portal === 'super_admin'} onClick={() => choosePortal('admin')}>
+            <ShieldCheck size={18} aria-hidden="true" /> Admin
+          </button>
         </div>
       )}
       <h1 id="login-heading">{title}</h1>
       <p className="muted" role={step === 'credentials' && note ? 'status' : undefined}>
-        {step === 'credentials' && note ? note : step === 'invitation' ? 'Paste the invitation from your clinic administrator.' : step === 'profile'
-          ? roleNames[role] + ' · Professional details'
+        {step === 'request' ? email + ' · Your administrator will review this request.' :
+          step === 'credentials' && note ? note : creating && !invite ? 'Verify your work email, then request access to your team.' : step === 'invitation' ? 'Paste the invitation from your clinic administrator.' : step === 'profile'
+          ? role === 'doctor' ? 'Your administrator will review these details.' : 'Enter your name for the staff directory.'
           : step === 'email'
                 ? 'Open the verification link in your inbox, then continue here.'
                 : step === 'recovery'
                   ? 'Enter the work email associated with your account.'
                   : step === 'credentials'
                     ? invite ? 'Use the work email on your invitation.'
-                      : portal === 'doctor' ? 'For doctors and clinicians reviewing patient visits.'
-                      : portal === 'device_operator' ? 'For hospital and screening centre operators managing intake and devices.'
-                      : 'For the central administrator managing clinics, staff and access.'
+                      : portal === 'doctor' ? 'Doctors and clinical experts can review patient visits here.'
+                      : portal === 'device_operator' ? 'Centre users can register patients and manage devices here.'
+                      : 'Administrators can manage teams, sites and patient access here.'
                     : ''}
       </p>
       {step !== 'invitation' && <form onSubmit={submit}>
         <fieldset disabled={busy} className="staff-fields">
+          {step === 'request' && <>
+            <ProfileFields value={profile} doctor={false} change={setProfile}/>
+            <label className="field">Requested role
+              <select value={titleChoice} onChange={e => setTitleChoice(e.target.value as StaffTitle)}>
+                {(['doctor','clinical_expert','device_operator'] as const).map(key =>
+                  <option key={key} value={key}>{staffTitles[key]}</option>)}
+              </select>
+            </label>
+          </>}
           {(step === 'credentials' || step === 'recovery') && (
             <label className="field">
               Work email
@@ -230,9 +257,9 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
               Password
               <input
                 type="password"
-                autoComplete={invite && !existing ? 'new-password' : 'current-password'}
+                autoComplete={creating ? 'new-password' : 'current-password'}
                 required
-                minLength={invite && !existing ? 8 : 1}
+                minLength={creating ? 8 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -244,14 +271,15 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           <button className="button primary">
             {busy
               ? 'Working…'
+              : step === 'request' ? 'Send request'
               : step === 'recovery'
                 ? 'Send recovery email'
                 : step === 'profile'
                   ? 'Create profile'
                   : step === 'email'
                         ? 'I verified my email'
-                        : invite && !existing
-                          ? 'Create invited account'
+                        : creating
+                          ? 'Create account'
                           : 'Sign in'}
           </button>
           {step === 'credentials' && (
@@ -272,12 +300,12 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
                 setError('');
               }}
             >
-              {existing ? 'Create invited account' : 'Use my existing sign-in'}
+              {existing ? 'Create account' : 'Use my existing sign-in'}
             </button>
           )}
-          {!invite && <button className="text-button" disabled={busy} onClick={() => {
-            setError(''); setNote(''); setStep('invitation');
-          }}>Use an invitation</button>}
+          {!invite && portal !== 'super_admin' && <button className="text-button" disabled={busy} onClick={() => {
+            setRegister(!register); setError(''); setNote(''); setPassword('');
+          }}>{creating ? 'Back to sign-in' : 'Create account'}</button>}
           <button disabled={busy}
             className="text-button"
             onClick={() => {
@@ -289,11 +317,15 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           </button>
         </div>
       )}
-      {step === 'credentials' && !invite && portal !== 'super_admin' && (
-        <button className="text-button login-admin" disabled={busy} onClick={() => choosePortal('admin')}>
-          AMAR Command · Administrator sign-in
-        </button>
-      )}
+      {step === 'credentials' && !invite && !creating && <p className="login-help">
+        {portal !== 'super_admin' && 'New here? Sign in with Google or create an account to request access. '}
+        <button className="text-button" disabled={busy} onClick={() => {
+          setError(''); setNote(''); setStep('invitation');
+        }}>Use an invitation</button>
+      </p>}
+      {step === 'credentials' && <p className="login-help">You’ll stay signed in on this browser. Sign out before leaving a shared device.</p>}
+      {step === 'request' && <button type="button" className="text-button" disabled={busy}
+        onClick={() => { location.replace('/login'); }}>Use another account</button>}
       {step === 'invitation' && (
           <form className="invitation-form"
             onSubmit={(e) => {

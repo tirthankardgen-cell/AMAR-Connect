@@ -1,17 +1,16 @@
 'use client';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
-import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, Download, FileImage, HeartPulse, LoaderCircle, MapPin, Pencil, UserRound } from 'lucide-react';
-import { staffRequest } from '@/lib/staff-client';
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, FileImage, HeartPulse, MapPin, Search, ArrowUpRight, Pencil, UserRound } from 'lucide-react';
 import { useRecord } from '@/lib/use-patients';
 import { finite, initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
-import { captureLocation, careMetadata, careTitle, dateLabel, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type PatientReport, type RecordImage, type Visit } from '@/lib/patient-history';
+import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
 import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
 import { DataMessage, LoadingPanel, StatusPill } from './ui';
-import { usePatientNavigation } from './patient-navigation';
-import { PatientActions } from './patient-admin';
+import { MobileRecordTabs, usePatientNavigation } from './patient-navigation';
+import { PatientActions, ReportDownload } from './patient-admin';
 
 function RecordPhoto({ image, portrait = false }: { image: RecordImage; portrait?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -20,22 +19,6 @@ function RecordPhoto({ image, portrait = false }: { image: RecordImage; portrait
       <Image unoptimized src={image.url} width={portrait ? 96 : 420} height={portrait ? 96 : 260} alt={image.label} onError={() => setFailed(true)}/>}</a>
     {!portrait && <figcaption>{image.label}{image.at !== null && ' · ' + dateLabel(image.at)}<small>{operatorLabel(image.operator)}</small></figcaption>}
   </figure>;
-}
-function ReportDownload({ report, ready, reason }: { report: PatientReport; ready: boolean; reason: string }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  async function download() {
-    if (busy || !ready) return;
-    setBusy(true); setError('');
-    try {
-      const { downloadReport } = await import('@/lib/patient-pdf');
-      const authorized = report.preview ? report : await staffRequest<PatientReport>('/api/staff/patients/' + encodeURIComponent(report.patient.id), {}, 'POST');
-      await downloadReport(authorized);
-    } catch { setError('Could not prepare the PDF. Please try again.'); }
-    finally { setBusy(false); }
-  }
-  return <div className="export-control"><button className="button primary" disabled={!ready || busy} onClick={() => void download()}>
-    {busy ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>} {busy ? 'Preparing PDF…' : 'Download full PDF'}</button>
-    {(!ready || error) && <small role="status">{error || reason}</small>}</div>;
 }
 function PatientHeader({ patient, children }: { patient: Patient; children: React.ReactNode }) {
   return <header className="profile profile-top surface">
@@ -83,32 +66,81 @@ function CareEntry({ entry }: { entry: CareEvent }) {
     <p>{entry.text}</p><small>{careMetadata(entry)}</small><small className="event-id">Event {entry.id}{entry.deviceId && ' · ' + entry.deviceId}</small></article>;
 }
 function TranscriptEntry({ item }: { item: Transcript }) {
-  return <article className="transcript"><div className="entry-heading"><strong>{item.language ?? 'Language unrecorded'}</strong><time>{dateLabel(item.startedAt)}</time></div>
-    <div className="metadata">{[operatorLabel(item.operator), item.model, item.version, item.diarization, item.quality, item.review, item.endedAt && 'Ended ' + dateLabel(item.endedAt)].filter(Boolean).join(' · ')}</div>
-    {item.fullText && <p>{item.fullText}</p>}{item.segments.map((s,i) => <div className="speech-line" key={i}><div><strong>{s.speakerId}</strong><small>{s.startMs === null ? 'Time unrecorded' : offsetLabel(s.startMs) + ' – ' + offsetLabel(s.endMs)}</small></div><p>{s.text}{s.quality && <small>{s.quality}</small>}</p></div>)}
-    {!item.fullText && !item.segments.length && <p className="section-empty">No transcript text supplied.</p>}
-    <small className="event-id">Transcript {item.id}{item.deviceId && ' · ' + item.deviceId}</small></article>;
+  return <article className="transcript">
+    <div className="entry-heading">
+      <strong>{item.language ?? 'Language unrecorded'}</strong><time>{dateLabel(item.startedAt)}</time>
+    </div>
+    <div className="metadata">{[operatorLabel(item.operator), item.quality, item.review].filter(Boolean).join(' · ')}</div>
+    {item.fullText && (item.segments.length
+      ? <details><summary>Original full text</summary><p dir="auto">{item.fullText}</p></details>
+      : <p dir="auto">{item.fullText}</p>)}
+    {item.segments.map((s,i) => <div className="speech-line" key={i}>
+      <div><strong>{s.speakerId}</strong><small>{s.startMs === null ? 'Time unrecorded' : offsetLabel(s.startMs) + ' – ' + offsetLabel(s.endMs)}</small></div>
+      <p dir="auto">{s.text}{s.quality && <small>{s.quality}</small>}</p>
+    </div>)}
+    {!item.fullText && !item.segments.length && <p className="muted">No transcript text supplied.</p>}
+    <details className="source-details"><summary>Recording details</summary>
+      <small className="event-id">{['Transcript ' + item.id, item.deviceId, item.model, item.version, item.diarization,
+        item.endedAt != null && 'Ended ' + dateLabel(item.endedAt),
+        item.receivedAt != null && 'Received ' + dateLabel(item.receivedAt),
+        item.uploadedAt != null && 'Uploaded ' + dateLabel(item.uploadedAt)].filter(Boolean).join(' · ')}</small>
+    </details>
+  </article>;
 }
 function VisitHeading({ visit }: { visit: Visit }) {
   const session = visit.session;
-  return <><header className="visit-header"><span className="visit-icon"><CalendarDays size={20}/></span><div>
-    <h3>{visit.id ? dateLabel(session?.startedAt ?? visit.at) : 'Session unrecorded'}</h3><small>{visit.id ?? 'Records without a session identifier'}</small></div></header>
-    {session && <p className="metadata">{[session.deviceId, session.mode, session.endedAt && 'Ended ' + dateLabel(session.endedAt)].filter(Boolean).join(' · ')}</p>}
-  </>;
+  return <header className="visit-header"><span className="visit-icon"><CalendarDays size={20}/></span><div>
+    <h3>{visitTitle(visit)}</h3><small>{visit.id ?? 'Records without a session identifier'}</small>
+    {session && <p className="metadata">{[session.deviceId, session.mode, session.endedAt != null && 'Ended ' + dateLabel(session.endedAt)].filter(Boolean).join(' · ')}</p>}
+  </div></header>;
 }
-function transcriptGroupId(visit: Visit) {
-  return visit.id === null ? 'unassigned-transcripts' : 'visit-transcripts-' + visit.id;
+function visitAnchor(visit: Visit, speech: boolean) {
+  if (speech) return visit.id === null ? 'unassigned-transcripts' : 'visit-transcripts-' + visit.id;
+  return visit.id === null ? 'unassigned-history' : 'visit-history-' + visit.id;
 }
-function VisitCard({ visit, transcriptsHref }: { visit: Visit; transcriptsHref: string }) {
-  return <article className="visit surface"><VisitHeading visit={visit}/>
-    {visit.care.length > 0 && <section className="visit-section"><h4><ClipboardList size={16}/>Checkup, recommendations & treatment</h4>{visit.care.map(e => <CareEntry key={e.id} entry={e}/>)}</section>}
-    {visit.readings.length > 0 && <section className="visit-section"><h4><HeartPulse size={16}/>Measurement captures <span>{visit.readings.length}</span></h4>{visit.readings.map(r => <CaptureDetails key={r.id} reading={r}/>)}</section>}
-    {visit.transcripts.length > 0 && <Link className="text-button visit-section" href={transcriptsHref + '#' + encodeURIComponent(transcriptGroupId(visit))}>
-      <AudioLines size={16}/>View {visit.transcripts.length} {visit.transcripts.length === 1 ? 'transcript' : 'transcripts'}
-    </Link>}
-    {visit.images.length > 0 && <section className="visit-section"><h4><FileImage size={16}/>Prescription & injury images</h4><div className="image-grid">{visit.images.map((im,i) => <RecordPhoto key={im.url + i} image={im}/>)}</div></section>}
-    {!visit.readings.length && !visit.care.length && !visit.transcripts.length && !visit.images.length && <p className="section-empty">No visit details supplied.</p>}
+function Conversation({ visit }: { visit: Visit }) {
+  return <div className="conversation">
+    {visit.transcripts.length ? visit.transcripts.map(t => <TranscriptEntry key={t.id} item={t}/>)
+      : <p className="muted">{missingTranscript}</p>}
+  </div>;
+}
+function VisitCard({ visit, speech = false, otherHref }: { visit: Visit; speech?: boolean; otherHref: string }) {
+  return <article className="visit surface" id={visitAnchor(visit, speech)}>
+    <div className="section-heading">
+      <VisitHeading visit={visit}/>
+      <Link className="text-button" href={otherHref + '#' + encodeURIComponent(visitAnchor(visit, !speech))}>
+        {speech ? 'View full visit' : 'Open in transcripts'} <ArrowUpRight size={15}/>
+      </Link>
+    </div>
+    {!speech && visit.readings.length > 0 && <section className="visit-section"><h4><HeartPulse size={16}/>Measurements <span>{visit.readings.length}</span></h4>
+      {visit.readings.map(r => <CaptureDetails key={r.id} reading={r}/>)}</section>}
+    <section className="visit-section">
+      {!speech && <h4><AudioLines size={16}/>Visit transcript</h4>}
+      <Conversation visit={visit}/>
+    </section>
+    {!speech && visit.care.length > 0 && <section className="visit-section"><h4><ClipboardList size={16}/>Care notes & decisions</h4>
+      {visit.care.map(e => <CareEntry key={e.id} entry={e}/>)}</section>}
+    {!speech && visit.images.length > 0 && <section className="visit-section"><h4><FileImage size={16}/>Visit images</h4>
+      <div className="image-grid">{visit.images.map((im,i) => <RecordPhoto key={im.url + i} image={im}/>)}</div></section>}
   </article>;
+}
+function TranscriptIndex({ visits, historyHref }: { visits: Visit[]; historyHref: string }) {
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const matches = !query ? visits : visits.filter(v =>
+    [visitTitle(v), v.id, ...v.transcripts.flatMap(t => [t.language, t.fullText, t.operator, t.id,
+      ...t.segments.flatMap(s => [s.speakerId, s.text])])].some(text => text?.toLowerCase().includes(query)));
+  return <section className="record-section">
+    <div className="section-heading"><h2><AudioLines size={21}/>Transcripts</h2>
+      <span>{visits.filter(hasTranscriptText).length} of {visits.length} visits with text</span>
+    </div>
+    {visits.length > 0 && <div className="searchbox transcript-search"><Search size={17}/>
+      <input type="search" aria-label="Search transcripts" placeholder="Search by phrase, language or visit ID"
+        value={search} onChange={e => setSearch(e.target.value)}/>
+    </div>}
+    {matches.map(v => <VisitCard key={visitAnchor(v, true)} visit={v} speech otherHref={historyHref}/>)}
+    {!matches.length && <p role="status" className="surface section-empty">{query ? 'No matching transcripts.' : 'No visits available.'}</p>}
+  </section>;
 }
 function LatestCapture({ r, historical, historyHref }: { r: Reading; historical: boolean; historyHref: string }) {
   const now = useCaptureClock(r.capturedAt, !historical && r.recordingMode !== 'submitted_snapshot');
@@ -128,6 +160,7 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
       return <div key={k+s}><span>{label}</span><strong>{value ?? '—'} <em>{unit}</em></strong><small>{fresh ? sensor.status : 'No recent sample'}</small></div>;
     })}</div>
     {(frozen || sensorFresh(r, 'ecg', now)) && r.waveforms.ecg && <Trace reading={r} kind="ecg"/>}
+    {(frozen || sensorFresh(r, 'pulse', now)) && r.waveforms.pulse && <Trace reading={r} kind="pulse"/>}
     {!frozen && state !== 'monitoring' && <p className="section-empty">This live sample has expired. Its capture-time values are in visit history.</p>}
     {frozen && <details className="latest-fields" open={cards.some(([,s,k]) => finite(r.sensors[s]?.values[k]) !== null) ? undefined : true}><summary>All captured fields and signal quality</summary><MeasurementTable reading={r}/></details>}
     <Link className="text-button" href={historyHref}>View visit history</Link></div>;
@@ -135,35 +168,47 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
 export function PatientDetail({ patientId, edit = false }: { patientId: string; edit?: boolean }) {
   const source = useRecord(patientId);
   const { section, sectionHref } = usePatientNavigation();
+  const loaded = !!source.data;
+  useEffect(() => {
+    // The target may mount after Next has already tried to follow a visit fragment.
+    if (!loaded || (section !== 'history' && section !== 'transcripts')) return;
+    function scrollToVisit() {
+      const fragment = location.hash.slice(1);
+      if (!/^(visit-(history|transcripts)-|unassigned-)/.test(fragment)) return;
+      try { document.getElementById(decodeURIComponent(fragment))?.scrollIntoView(); }
+      catch { /* Ignore malformed bookmarks. */ }
+    }
+    scrollToVisit();
+    window.addEventListener('hashchange', scrollToVisit);
+    return () => window.removeEventListener('hashchange', scrollToVisit);
+  }, [section, loaded, patientId]);
   if (source.loading) return <LoadingPanel/>;
   if (source.error) return <DataMessage error={{kind:'unknown',message:source.error}}/>;
   if (!source.data) return <DataMessage missing/>;
-  const { report, canExport } = source.data, { patient, visits, profileChanges = [] } = report;
+  const { report, canExport, canUploadPortrait } = source.data, { patient, visits, profileChanges = [] } = report;
   const newest = visits.flatMap(v=>v.readings).filter(hasMeasurements).sort((a,b)=>(b.capturedAt??0)-(a.capturedAt??0))[0];
-  const speechVisits = visits.filter(v=>v.transcripts.length);
   return <>
     <PatientHeader patient={patient}>
-      <PatientActions key={patient.id} patient={patient} edit={edit} />
-      {canExport && <ReportDownload report={report} ready reason="" />}
+      <PatientActions key={patient.id} patient={patient} edit={edit} canUploadPortrait={canUploadPortrait}/>
+      <ReportDownload key={'pdf-' + patient.id} patient={patient} canExport={canExport}/>
     </PatientHeader>
+    <MobileRecordTabs/>
     {section === 'information' && <PatientProfile patient={patient}/>}
+    {section === 'information' && !!report.pastPortraits?.length && <details className="surface visit past-photos">
+      <summary>Previous profile photos ({report.pastPortraits.length})</summary>
+      <div className="image-grid">{report.pastPortraits.map(image => <RecordPhoto key={image.url} image={image}/>)}</div>
+    </details>}
     {section === 'overview' && <section className="record-section"><h2><HeartPulse size={21}/>Latest readings</h2>
       {newest ? <LatestCapture r={newest} historyHref={sectionHref('history')} historical={newest.recordingMode === 'submitted_snapshot' || newest.id !== 'latest'}/> :
         <p className="surface section-empty">No sensor measurements recorded.</p>}</section>}
     {section === 'history' && <section className="record-section"><div className="section-heading"><h2><ClipboardList size={21}/>Visit history</h2><span>{visits.length} {visits.length === 1 ? 'visit' : 'visits'}</span></div>
-      {visits.map(v => <VisitCard key={JSON.stringify(v.id)} visit={v} transcriptsHref={sectionHref('transcripts')}/>)}
+      {visits.map(v => <VisitCard key={JSON.stringify(v.id)} visit={v} otherHref={sectionHref('transcripts')}/>)}
       {!visits.length && <p className="surface section-empty">No visits recorded yet.</p>}
       {profileChanges.length > 0 && <div className="record-section"><h3><Pencil size={18}/>Profile changes</h3>
         <div className="surface visit">{profileChanges.map(change => <article key={change.id} className="care-entry">
           <strong>{change.fields.map(humanize).join(', ')}</strong><p>{operatorLabel(change.operator)} · {dateLabel(change.at)}</p>
         </article>)}</div></div>}
-      {!visits.some(v => v.images.length) && <div className="record-section"><h3><FileImage size={18}/>Prescription & injury images</h3><p className="surface section-empty">No visit images available.</p></div>}
     </section>}
-    {section === 'transcripts' && <section className="record-section"><h2><AudioLines size={21}/>Transcription</h2>
-      {speechVisits.map(v => <article className="visit surface" id={transcriptGroupId(v)} key={transcriptGroupId(v)}>
-        <VisitHeading visit={v}/>{v.transcripts.map(t => <TranscriptEntry key={t.id} item={t}/>)}
-      </article>)}
-      {!speechVisits.length && <p className="surface section-empty">No transcript available.</p>}
-    </section>}
+    {section === 'transcripts' && <TranscriptIndex key={patient.id} visits={visits} historyHref={sectionHref('history')}/>}
   </>;
 }

@@ -1,6 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { staffRequest, friendly } from '@/lib/staff-client';
+import { staffRequest, friendly, uploadPatientImage } from '@/lib/staff-client';
+import { dateLabel } from '@/lib/patient-history';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import type { operations } from '@/server/operations';
 type Overview = Awaited<ReturnType<typeof operations>>;
@@ -15,10 +16,12 @@ export function StaffOperations({ initial }: { initial: Overview }) {
     [request, setRequest] = useState('');
   const patient = model.patients.find((p) => p.id === selected),
     sites = model.sites.filter((s) => form === 'register' || patient?.sites.includes(s.id));
+  const matches = model.patients.filter(p => (p.name + ' ' + p.id).toLowerCase().includes(query.trim().toLowerCase()));
   function open(kind: typeof form, id = '') {
     setForm(kind);
     setSelected(id);
     setRequest(crypto.randomUUID());
+    window.scrollTo(0, 0);
     setError('');
     setMessage('');
   }
@@ -33,29 +36,7 @@ export function StaffOperations({ initial }: { initial: Overview }) {
         fields.set('requestId', request);
         const date = String(fields.get('captured') || '');
         if (date) fields.set('captured', new Date(date).toISOString());
-        const file = fields.get('file');
-        if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024)
-          throw Error('Choose an image up to 8 MiB.');
-        async function uploadPart() {
-          const response = await fetch('/api/staff/operations', {
-            method: 'POST',
-            body: fields,
-            cache: 'no-store',
-          });
-          if (!response.ok) throw Error((await response.json()).error || 'Upload failed.');
-        }
-        if (file.size <= 4 * 1024 * 1024) await uploadPart();
-        else {
-          // Each request fits the hosting provider's body limit. Keep the full original in Storage.
-          const half = Math.ceil(file.size / 2);
-          fields.set('size', String(file.size));
-          fields.set('part', 'first');
-          fields.set('file', file.slice(0, half, file.type), 'image-part');
-          await uploadPart();
-          fields.set('part', 'last');
-          fields.set('file', file.slice(half, file.size, file.type), 'image-part');
-          await uploadPart();
-        }
+        await uploadPatientImage('/api/staff/operations', 'POST', fields);
       } else
         await staffRequest('/api/staff/operations', {
           ...Object.fromEntries(fields),
@@ -78,12 +59,12 @@ export function StaffOperations({ initial }: { initial: Overview }) {
     <section className="staff-page">
       <div className="page-heading">
         <div>
-          <h1>Intake and devices</h1>
+          <h1>Intake & devices</h1>
           <p>{model.sites.map((s) => s.name).join(' · ') || 'No clinics or camps assigned'}</p>
         </div>
         <button
           className="button primary"
-          disabled={!model.sites.length}
+          disabled={busy || !model.sites.length}
           onClick={() => open('register')}
         >
           Register patient
@@ -206,8 +187,7 @@ export function StaffOperations({ initial }: { initial: Overview }) {
           Find by name or ID
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        {model.patients
-          .filter((p) => (p.name + ' ' + p.id).toLowerCase().includes(query.trim().toLowerCase()))
+        {matches
           .map((p) => (
             <div key={p.id} className="staff-row row-actions">
               <div>
@@ -217,18 +197,19 @@ export function StaffOperations({ initial }: { initial: Overview }) {
                 </p>
               </div>
               <div className="form-actions">
-                <button className="button" onClick={() => open('edit', p.id)}>
+                <button className="button" disabled={busy} onClick={() => open('edit', p.id)}>
                   Edit intake
                 </button>
-                <button className="button" onClick={() => open('media', p.id)}>
+                <button className="button" disabled={busy} onClick={() => open('media', p.id)}>
                   Attach image
                 </button>
               </div>
             </div>
           ))}
+        {!!model.patients.length && !matches.length && <p>No patients match this name or ID.</p>}
         {!model.patients.length && <p>No patients registered at your assigned sites.</p>}
       </div>
-      <div className="surface staff-card">
+      <div className="surface staff-card" id="devices">
         <div className="section-heading">
           <h2>Assigned devices</h2>
           <button
@@ -249,7 +230,7 @@ export function StaffOperations({ initial }: { initial: Overview }) {
             <strong>{d.name}</strong> · {d.id}
             <p>
               {d.state}
-              {d.at ? ' · Last confirmed ' + new Date(d.at).toLocaleString() : ''}
+              {d.at ? ' · Last confirmed ' + dateLabel(Date.parse(d.at)) : ''}
             </p>
           </div>
         ))}

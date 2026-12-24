@@ -44,9 +44,19 @@ async function documents(query: Query<DocumentData>) {
   }
   return rows;
 }
+function appliesTo(staff: Staff, grant: Grant) {
+  return grant.target === 'staff:' + staff.uid || staff.sites.some(site => grant.target === 'site:' + site);
+}
 async function grantsFor(staff: Staff, patient: string) {
   const query = db().collection('patient_grants').where('patient', '==', key(patient));
-  return (await documents(query)).map((d) => d.data() as Grant).filter((g) => eligible(g, staff));
+  const all = (await documents(query)).map(d => d.data() as Grant);
+  const current = all.filter(g => eligible(g, staff));
+  // A revoked or expired scope cannot revert to the no-grant default.
+  if (staff.role === 'doctor' && !current.length && all.some(g => appliesTo(staff, g))) {
+    await logAccess(staff.uid, 'record.read', patient, 'denied');
+    reject(404, 'missing', 'This patient record is unavailable.');
+  }
+  return current;
 }
 // One query for every grant that can bind this account, instead of a query per
 // patient. Super admins read everything, so they need no grants at all.
@@ -60,6 +70,7 @@ async function staffGrants(staff: Staff) {
     .get();
   for (const doc of snapshot.docs) {
     const grant = doc.data() as Grant;
+    if (!byPatient.has(grant.patient)) byPatient.set(grant.patient, []);
     if (!eligible(grant, staff)) continue;
     byPatient.set(grant.patient, [...(byPatient.get(grant.patient) ?? []), grant]);
   }
@@ -126,7 +137,7 @@ export async function directory(staff: Staff, after: string) {
     const id = doc.id,
       own = grants.get(id) ?? [],
       mode = accessMode(staff, own);
-    if (mode === 'denied') continue;
+    if (mode === 'denied' || (grants.has(id) && !own.length)) continue;
     const restricted = mode === 'granted';
     let ctx: Awaited<ReturnType<typeof context>> | null = null;
     if (restricted) {
@@ -138,14 +149,31 @@ export async function directory(staff: Staff, after: string) {
       }
       if (!own.some((g) => ctx!.sites.includes(g.site))) continue;
     }
-    const data = latest[i]?.data();
-    let summary = null;
-    if (data) {
+    function summaryOf(snapshot: FirebaseFirestore.DocumentSnapshot) {
+      const data = snapshot.data();
+      if (!data) return null;
       const sid = data.monitoring_session_id ?? null;
-      if (!restricted || visitPermission(own, ctx!.siteOf(sid, data.site_id), sid, 'readings')) {
-        const reading = normalizeReading(id, latest[i].id, data);
-        if (reading && hasMeasurements(reading)) summary = reading;
-      }
+      if (restricted && !visitPermission(own, ctx!.siteOf(sid, data.site_id), sid, 'readings')) return null;
+      const reading = normalizeReading(id, snapshot.id, data);
+      return reading && hasMeasurements(reading) ? reading : null;
+    }
+    let summary = summaryOf(latest[i]);
+    if (!summary && (!restricted || own.some(g => g.sections.includes('readings')))) {
+      // Gateways before monitoring/latest stored only immutable captures. Page until a visible reading.
+      const saved = await Promise.all(['captured_at','timestamp'].map(async field => {
+        const history = doc.ref.collection('readings').orderBy(field, 'desc');
+        let batch = await history.limit(10).get();
+        while (batch.size) {
+          for (const item of batch.docs) {
+            const value = summaryOf(item);
+            if (value) return value;
+          }
+          if (batch.size < 10) break;
+          batch = await history.startAfter(batch.docs[batch.size - 1]).limit(10).get();
+        }
+        return null;
+      }));
+      summary = saved.sort((a,b) => (b?.capturedAt ?? -Infinity) - (a?.capturedAt ?? -Infinity)).find(Boolean) ?? null;
     }
     const profile =
       !restricted ||
@@ -157,6 +185,21 @@ export async function directory(staff: Staff, after: string) {
   }
   await logAccess(staff.uid, 'directory.read', 'registered_patients');
   return { rows, next: page.size === limit ? page.docs[page.size - 1].id : null };
+}
+function editableSite(staff: Staff, grants: Grant[], ctx: Awaited<ReturnType<typeof context>>) {
+  const site = ctx.siteOf(null, ctx.raw.registration_site);
+  if (accessMode(staff, grants) === 'full') {
+    if (!site && ctx.sites.length) return null;
+    return site ?? '';
+  }
+  return site && visitPermission(grants, site, null, 'profile') &&
+    visitPermission(grants, site, null, 'images') ? site : null;
+}
+export async function portraitSite(staff: Staff, patient: string) {
+  const grants = await clinicalGrants(staff, patient);
+  const site = editableSite(staff, grants, await context(patient, grants));
+  if (site === null) reject(403, 'scope', 'This record needs profile and image access at a confirmed site.');
+  return site;
 }
 async function originals(patient: string) {
   const prefix = 'patients/' + patient + '/images/';
@@ -251,10 +294,9 @@ export async function clinicalRecord(
     full || siteGrants.some((g) => g.sections.includes('profile')),
   );
   const allowed = (d: DocumentData, sid: string | null, kind: Section) => {
-    if (full) return true;
     const site = ctx.siteOf(sid, d.site_id);
     if (!visitPermission(siteGrants, site, sid, kind, true)) complete = false;
-    return visitPermission(siteGrants, site, sid, kind);
+    return full || visitPermission(siteGrants, site, sid, kind);
   };
   const [sr, rr, tr, cr, pr, latest, files] = await Promise.all([
     documents(ctx.p.collection('sessions')),
@@ -273,8 +315,8 @@ export async function clinicalRecord(
     const visible =
       full || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
     if (
-      !full &&
-      (!site || !visible || (Array.isArray(d.image_references) && d.image_references.length))
+      !site || !visible || !siteGrants.some(g => g.site === site && g.allVisits && g.export) ||
+      (Array.isArray(d.image_references) && d.image_references.length)
     )
       complete = false;
     const value = visible ? normalizeSession(patient, doc.id, { ...d, image_references: [] }) : null;
@@ -290,7 +332,7 @@ export async function clinicalRecord(
       complete = false;
       return null;
     }
-    if (full) return data;
+    if (full) { allowed(d, sid, 'readings'); return data; }
     if (
       isNote &&
       allowed(d, sid, 'care') &&
@@ -324,15 +366,12 @@ export async function clinicalRecord(
       complete = false;
       continue;
     }
-    if (full) {
-      media.push(info);
-      continue;
-    }
     const site = ctx.siteOf(info.sessionId, m.site_id);
     if (!visitPermission(siteGrants, site, info.sessionId, 'images', true)) complete = false;
-    if (visitPermission(siteGrants, site, info.sessionId, 'images')) media.push(info);
+    if (full || visitPermission(siteGrants, site, info.sessionId, 'images')) media.push(info);
   }
-  media.sort((a, b) => (b.at ?? b.uploadedAt) - (a.at ?? a.uploadedAt));
+  media.sort((a,b) => (b.kind === 'portrait' ? b.uploadedAt : b.at ?? b.uploadedAt) -
+    (a.kind === 'portrait' ? a.uploadedAt : a.at ?? a.uploadedAt));
   const portrait = media.find((i) => i.kind === 'portrait');
   if (portrait) {
     profile.photo = portrait.url;
@@ -355,8 +394,10 @@ export async function clinicalRecord(
       patient: profile,
       visits: buildVisits(patient, visits, history, newest, transcripts, care, media),
       profileChanges: changes,
+      pastPortraits: media.filter(image => image.kind === 'portrait' && image !== portrait),
       preview: false,
     },
     canExport: complete,
+    canUploadPortrait: editableSite(staff, grants, ctx) !== null,
   };
 }

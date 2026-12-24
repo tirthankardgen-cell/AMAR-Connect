@@ -1,37 +1,47 @@
 # Staff accounts and clinical access
 
-## Create and approve a doctor profile
+## Prototype team setup
 
-The sign-in screen has separate **Clinical** and **Centre** choices. A device operator uses **AMAR Centre** for intake and assigned devices. The designated super admin selects **AMAR Command**, or opens `/login?role=admin` directly. The server checks the selected login against the account's current membership. Invitation links open the role assigned by the administrator. Account recovery and invitation entry replace the login form in the same screen.
+1. Choose **Clinical** or **Centre**. Sign in with Google or a verified work email. **Create account** sends an email verification link for a new password account.
+2. Confirm your name, choose **Doctor**, **Clinical expert** or **Centre user**, then choose **Send request**. Pending staff can see their status and account only. They cannot request administrator privileges.
+3. In **AMAR Command → Team & access → Team**, review **Access requests**. Choose the clinic or camp and select **Approve**, or select **Decline** to disable the request. A single site is preselected. When no site exists, enter its name here. The pending workspace updates on focus or within 30 seconds while visible.
 
-For first-time phone verification, select the country by name or calling code and enter the mobile number. The selector starts at India (+91) and formats the number for Firebase. After enrollment, sign in again and confirm the six-digit text message code to enter the dashboard. Returning users see the last digits of their enrolled phone. A new code can be requested after 30 seconds. The production Firebase SMS delivery policy currently enables India.
+Doctors and clinical experts use AMAR Clinical and share clinical permissions. Centre users work in AMAR Centre with device operator permissions. Changes to a clinical name require a new approval. Existing administrators retain phone verification.
 
-Choose **Continue with Google** beside the Google G to use a Google work account. If Google opens a browser check before sending an SMS, complete it in the same tab. **Cancel request** returns to the form. A browser check that times out can be retried.
+## Staying signed in
 
-1. Sign in as a super admin. Open **Staff and access → Clinics and devices** and register the clinic or camp.
-2. Choose **Invite doctor or staff**, enter the doctor's work email, select **Doctor** and assign one or more sites. Deliver the one-time link privately. It expires after seven days. Reissuing an invitation replaces the previous link.
-3. The doctor opens the link, creates a sign-in or chooses **Use my existing sign-in**, verifies the work email and enrolls a phone for MFA. After verifying the second factor, enter full name, specialty, registration number and registration authority. The doctor can edit these details under **My doctor profile**.
-4. The admin checks the clinician's credentials, opens the pending staff profile, selects **Active**, and records the verification reference. A change to professional details returns the profile to review.
-5. Under **Patient access**, enter the patient ID, site, eligible doctor or site care group, permitted sections and visits, consent reference and expiry. All sections and all visits are selected by default so a grant opens the whole record; uncheck them only when the consent is narrower. Confirm historical visit-to-site associations against source evidence. Grant full-history export only when the consent permits it. An active doctor already opens every registered patient; a grant narrows that patient's record and controls export. The next private request enforces approval changes and revocations.
+A successful staff sign-in persists in the same browser profile using the Firebase SDK. The server issues a renewable 14-day HTTP-only cookie. On expiry, the browser restores the workspace using a fresh Firebase ID token. The server verifies revocation, tenant, identity, membership, applicable second factor and administrative invalidation. Pending users remain pending during renewal. Failed sign-ins cannot create a remembered membership.
 
-The super admin can open **Patient directory** from the staff home or sidebar. Active doctors and the super admin see every registered patient. A doctor with no grant for a patient reads the whole registered record but cannot export it; an explicit grant narrows sections and visits and can permit the PDF. The super admin reviews the whole record for oversight, including sections a limited doctor grant would hold back. Every clinical read and report release remains in the audit trail. The record header also offers **Edit** for the name, age, sex or mobile number and **Delete**, which requires typing the patient ID and removes the record, images, scope and grants. Both actions are audited.
+Always select **Sign out** before leaving a shared device. This clears the remembered account and browser session, deletes its server entry and notifies other open workspace tabs. Clearing browser storage, private browsing, account disablement and revoked credentials can require a new sign-in. Sign out when connected and wait for the sign-in screen.
 
-Device operators use **Intake and devices** to register a patient, correct name, age, sex or mobile, attach a portrait or visit image, and see assigned-device status. The signed-in staff UID accompanies each web change. Device operators can work locally on Module 2 while the website is unavailable. A super admin manages memberships and grants.
+## Deferred production controls
+
+The pilot uses verified identity and an administrator decision for requests. Before clinical production, revisit credential checks, multi-factor enrollment for requested roles, access reviews, shared-device session policy, recovery, retention and field acceptance. Keep patient consent and export authorization in place during the pilot.
+
+**Invitations → Detailed invitation** remains available for existing processes, multi-site assignments and administrators. Share the one-time link privately. Links expire in seven days. Invited clinical staff provide professional details and a verification reference is required for activation. Existing detailed clinical and administrator sign-ins retain their phone factor. On first enrollment, verify the phone and sign in again. Existing password users can select **Use my existing sign-in**.
+
+## Patient access
+
+Approved clinicians and administrators see the patient directory. A clinician can read a registered record with no applicable grant history. When a previously applicable grant expires or is revoked, access stays closed until another current grant applies. A grant can narrow access to particular sections and visits. Administrators have oversight access. All full-history PDF downloads require complete, current export authorization.
+
+In **Team & access → Patient access**, enter the patient ID, site, clinician or site group, permitted sections and visits, consent reference and expiry. Verify any visit-to-site associations against source evidence. Enable full-history export only when consent covers every section and visit. The link from an unavailable report in the administrator's patient view fills in the patient ID. The server checks current grants again and audits report release.
+
+**Intake & devices** lets centre users register patients, correct intake details, attach authorized images and check assigned devices. Website changes carry the signed-in staff UID. Offline field work on Module 2 is independent of the website.
 
 ## Firebase records
 
 | Path | Purpose |
 | --- | --- |
-| `staff/{uid}` | Work email, name, role, profile status, site IDs, professional details, revision and verification. |
+| `staff/{uid}` | Work email, name, role, profile status, site IDs, professional details, revision and verification. Optional `byRequest` marks administrator-reviewed onboarding and `expert` identifies a clinical expert within the doctor role. |
 | `staff_setup/first_admin`, `staff_emails/{digest}`, `staff_invitations/{digest}` | Controlled bootstrap, unique email membership and expiring invitations. Invitation tokens are hashed at rest. |
-| `staff_sessions/{digest}` | Issued and expiry times for a revocable eight-hour Firebase session. Sign-out removes its server entry. |
+| `staff_sessions/{digest}` | Issued and expiry times for a renewable, revocable Firebase session. Sign-out removes its server entry. |
 | `sites/{id}`, `devices/{id}` | Site names, device assignments and retirement. The operator sees a confirmed source state with its timestamp, or **Unknown**. |
 | `patient_grants/{id}` | Patient, site, individual or site group, sections, visit scope, export permission, authority reference, approver, start, expiry and revocation. |
 | `patient_scopes/{id}`, `patient_scopes/{id}/visits/{sessionId}` | Verified site membership for intake and clinical visits. An active clinical account reads every registered patient. A limited grant still needs a mapped or sole-candidate site for its listed visits; conflicting provenance holds the affected data for review. |
 | `intake_requests/{requestId}`, `registration_counters/{prefix}` | Retry identity and atomic registration sequence. Corrections preserve the original registration and create a change event. |
 | `staff_audit/{eventId}` | Server timestamp, actor, action, subject reference and outcome. The application appends access and change events. |
 
-The public demo reads bundled fixtures. The private application verifies the Firebase session and current staff document on every request. Clinical responses and original images use private, no-store responses. The PDF endpoint rechecks the entire record and logs the release before serving the report inputs. Gateway records without a site mapping stay visible to active clinical staff; a limited grant holds them until a verified mapping exists. Legacy external media awaits verified migration. Permanent deletion awaits the owner's retention and gateway-replay policy. [Patient record and PDF contract](PATIENT_HISTORY.md)
+The public demo reads bundled fixtures. The private application verifies the Firebase session and current staff document on every request. Clinical responses and original images use private, no-store responses. The PDF endpoint rechecks the entire record and logs the release before serving the report inputs. Gateway records without a site mapping stay visible to active clinical staff; a limited grant holds them until a verified mapping exists. Legacy external media awaits verified migration. See the record contract for confirmed deletion and retention considerations. [Patient record and PDF contract](PATIENT_HISTORY.md)
 
 ## Local staff workflow
 

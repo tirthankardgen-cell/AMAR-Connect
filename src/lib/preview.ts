@@ -1,5 +1,5 @@
 import type { Patient, Reading, Transcript } from './model';
-import { normalizeCare, normalizeSession } from './patient-history';
+import { normalizeCare, normalizeSession } from './patient-history.ts';
 
 // Fictional, static preview fixtures. They never write to Firebase or appear as live readings.
 const captured = Date.parse('2026-11-11T14:42:00Z');
@@ -64,13 +64,28 @@ function makeHistory(patientId: string): Reading[] {
   return [reading, earlier];
 }
 function makeTranscripts(patientId: string): Transcript[] {
-  return ['DEMO-001','DEMO-006'].includes(patientId) ? [{ id: 'sample-transcript', patientId,
+  const samples: Transcript[] = ['DEMO-001','DEMO-006'].includes(patientId) ? [{ id: 'sample-transcript', patientId,
     sessionId: patientId === 'DEMO-006' ? 'DEMO-SPEECH' : 'DEMO-SESSION-1', startedAt: captured-180000, language: 'English, বাংলা, हिन्दी',
     operator: 'Sample speech operator', model: 'Sample transcription', segments: [
       { startMs: 0, endMs: 3800, speakerId: 'Speaker 1', text: 'Please keep your hand relaxed while we take the readings.' },
       { startMs: 4600, endMs: 7400, speakerId: 'Speaker 2', text: 'Okay, I am ready.' },
       { startMs: 8100, endMs: 11600, speakerId: 'Speaker 1', text: 'ধন্যবাদ। धन्यवाद। Thank you.' },
     ] }] : [];
+  for (const reading of previewHistory(patientId)) {
+    if (samples.some(t => t.sessionId === reading.sessionId)) continue;
+    const earlier = reading.sessionId === 'DEMO-EARLIER';
+    samples.push({
+      id: 'sample-speech-' + reading.id, patientId, sessionId: reading.sessionId,
+      startedAt: reading.capturedAt! - 60_000, language: 'English',
+      operator: reading.operator, model: 'Sample transcription', segments: [
+        { startMs: 0, endMs: 3300, speakerId: 'Speaker 1', text: earlier
+          ? 'Is this your first visit to the screening centre?' : 'Are you comfortable starting the checkup?' },
+        { startMs: 3900, endMs: 6600, speakerId: 'Speaker 2', text: earlier
+          ? 'Yes, I came in this morning.' : 'Yes, we can start now.' },
+      ],
+    });
+  }
+  return samples;
 }
 
 // Build fictional signals once. The live directory never synthesizes a waveform for a cloud record.

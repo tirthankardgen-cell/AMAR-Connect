@@ -2,11 +2,11 @@
 
 AMAR Connect is the web platform for **AMAR — Automated Medical Assessment & Recording**. AMAR Clinical serves clinicians, AMAR Centre serves hospital and screening centre operators, and AMAR Command serves the central administrator. Government departments can find the project contact through AMAR Public Health while department reporting is planned.
 
-The website bundles its artwork. From this checkout, `node scripts/generate-brand-assets.mjs` rebuilds the wordmark, ECG lockup, sharing card and app icons from the three brand source PNGs in the parent workspace at [`../docs/planning/ui/README.md`](../docs/planning/ui/README.md). A standalone checkout can pass the directory containing those originals as the script argument. The home page shows the Module 2 interface rendered locally at 1024 × 600.
+The website bundles its artwork. From this checkout, `node scripts/generate-brand-assets.mjs` rebuilds the wordmark, ECG lockup, sharing card and app icons using the wordmark and ECG lockup in the parent workspace at [`../docs/planning/ui/README.md`](../docs/planning/ui/README.md). A standalone checkout can pass the directory containing those originals as the script argument. The generator draws a compact A and cross for browser and installed-app icons. Update the asset versions in the manifest, metadata, layout and application shell when replacing them. The home page shows the Module 2 interface rendered locally at 1024 × 600.
 
-The public home introduces offline field screening. Visitors can explore the fictional demo. Invited doctors, administrators and device operators enter their own workspaces through staff sign-in. [Doctor profile creation and staff setup](docs/STAFF_ACCESS.md)
+Visitors can explore a fictional directory at `/demo`. Staff sign in through **Clinical**, **Centre** or **Admin**. **Overview** shows the actions for the current role. Clinicians see recent measurements there and can open **Patient directory** to search and filter the full list.
 
-The clinical patient directory is a continuous, searchable list of every registered patient for active doctors and the super admin. Open a patient and use the left panel to switch between **Patient profile**, **Latest readings**, **Visit history** and **Transcription**. The record header offers **Edit** for the name, age, sex or mobile number and **Delete** after typing the patient ID. Both are audited and available to active doctors and the super admin. The profile shows the patient's mobile number. Visit history groups measurements, ECG and optical waveforms, clinician decisions, AI suggestions, treatment outcomes and available prescription or injury images by visit. A doctor reads the whole record; an authorization narrows sections or visits only when the administrator records a limited grant, and export always needs the grant's export permission. The super admin reviews the whole record for oversight. Transcription shows the original speaker-labelled text. With complete export permission, **Download full PDF** on any view exports the whole record, including capture-time graphs and a machine-readable attachment. See the [patient history and Firestore contract](docs/PATIENT_HISTORY.md).
+Each patient has a **Patient profile**, **Latest readings**, **Visit history** and searchable **Transcripts**. Visit history groups measurements, waveforms, transcripts, care decisions and images by monitoring session. The directory and every patient view offer a full patient PDF with charts and a machine-readable attachment. The server checks export authorization before each download. [Patient history and Firestore contract](docs/PATIENT_HISTORY.md)
 
 In the complete AMAR workspace, the
 [master project plan](../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md) governs the
@@ -56,11 +56,11 @@ Sources: [Next.js](https://registry.npmjs.org/next/latest),
 [Node releases](https://nodejs.org/dist/index.json), and
 [Vercel Node versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
 
-## Doctor profiles and patient access
+## Staff accounts and patient access
 
-A super admin registers a clinic and issues a personal invitation. The doctor verifies their work email and second factor and creates a profile with their full name, specialty, registration number and registration authority. Clinical access requires administrator verification and a current patient grant. Staff can update their own profile. Editing a doctor's professional details returns it to review. [Step-by-step staff guide](docs/STAFF_ACCESS.md)
+New staff sign in with a verified work email or Google account, enter a name, select **Doctor**, **Clinical expert** or **Centre user** and send a request. The administrator assigns a clinic and approves or declines under **Team & access → Access requests**. Doctors and clinical experts share clinical permissions. A centre user manages intake and images at assigned sites. Requested accounts need no invitation, professional registration form or phone setup during this prototype. The browser remembers successful sign-ins. Choose **Sign out** on shared devices. [Staff setup](docs/STAFF_ACCESS.md)
 
-Doctors review granted patient records. The PDF action appears when consent includes export of the complete record. Operators use **Intake and devices** to register patients, correct intake details and upload authorized images. Device-captured vitals retain their own recording operator and GPS fix. Partial visits, including a transcript alone, keep their original history. [Patient record and report contract](docs/PATIENT_HISTORY.md)
+Approved clinicians and administrators can review registered patients. Explicit grants can limit the sections and visits clinicians can see. Downloading the complete record always requires export authorization.
 
 ## Vercel and Firebase
 

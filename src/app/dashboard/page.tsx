@@ -1,53 +1,52 @@
 import Link from 'next/link';
+import { ArrowRight, Building2, ClipboardPlus, ShieldCheck, UserRound, UsersRound } from 'lucide-react';
 import { privatePage } from '@/server/http';
 import { WorkspaceFrame } from '@/components/workspace-frame';
-import { portalNames } from '@/lib/staff';
-import { PatientDirectory } from '@/components/patient-directory';
+import { RecentMeasurements } from '@/components/patient-directory';
+import { staffTitle, staffTitles } from '@/lib/staff';
+
+export const metadata = { title: 'Workspace overview' };
+
 export default async function Dashboard() {
   const staff = await privatePage('/dashboard');
+  const pending = staff.status === 'pending';
+  const admin = staff.role === 'super_admin';
+  const clinical = staff.role === 'doctor' || admin;
+  const actions = [
+    ...(pending ? [] : clinical ? [
+      { href: '/dashboard/patients', icon: UsersRound, label: 'Find a patient', detail: 'Review measurements, transcripts and reports.' },
+      ...(admin ? [
+        { href: '/dashboard/admin', icon: ShieldCheck, label: 'Manage the team', detail: 'Review access requests and clinic assignments.' },
+        { href: '/dashboard/admin?tab=sites', icon: Building2, label: 'Manage sites', detail: 'Set up clinics and assign devices.' },
+      ] : []),
+    ] : [
+      { href: '/dashboard/operations', icon: ClipboardPlus, label: 'Start intake', detail: 'Register patients, update details or attach images.' },
+      { href: '/dashboard/operations#devices', icon: Building2, label: 'Check devices', detail: 'View device status at your assigned sites.' },
+    ]),
+    ...(!admin || pending ? [
+      { href: '/dashboard/profile', icon: UserRound, label: 'View my account', detail: 'Review contact details and clinic assignments.' },
+    ] : []),
+  ];
   return (
     <WorkspaceFrame staff={staff}>
-      {staff.role === 'doctor' && staff.status === 'active' ? (
-        <PatientDirectory />
-      ) : (
-        <section className="staff-page">
-          <h1>{portalNames[staff.role]}</h1>
-          <p>
-            {staff.name} · {staff.email}
-          </p>
-          {staff.status === 'pending' ? (
-            <div className="surface staff-card">
-              <h2>Profile awaiting review</h2>
-              <p>An administrator will verify your professional details and clinic scope.</p>
-              <Link className="button primary" href="/dashboard/profile">
-                View my profile
-              </Link>
-            </div>
-          ) : (
-            <div className="surface staff-card">
-              <h2>{staff.role === 'super_admin' ? 'Staff and access' : 'Intake and devices'}</h2>
-              <p>
-                {staff.role === 'super_admin'
-                  ? 'Invite doctors, review professional profiles, manage clinics, devices and patient grants, and open any authorized clinical record.'
-                  : 'Register patients for an assigned clinic, update intake details and check device status.'}
-              </p>
-              <div className="form-actions">
-                <Link
-                  className="button primary"
-                  href={staff.role === 'super_admin' ? '/dashboard/admin' : '/dashboard/operations'}
-                >
-                  {staff.role === 'super_admin' ? 'Manage staff and access' : 'Open intake'}
-                </Link>
-                {staff.role === 'super_admin' && (
-                  <Link className="button" href="/dashboard/patients">
-                    Open patient directory
-                  </Link>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      <section className="staff-page">
+        <div className="page-heading">
+          <div><h1>Overview</h1><p>{staff.name} · {staffTitles[staffTitle(staff)]}</p></div>
+        </div>
+        {pending && <div className="surface staff-card request-status" role="status">
+          <ShieldCheck size={26}/><h2>{staff.byRequest ? 'Request sent' : 'Profile awaiting review'}</h2>
+          <p>Your administrator will review your access to {staff.role === 'doctor' ? 'clinical records' : 'patient intake'}.
+            This page updates automatically after approval.</p>
+        </div>}
+        <div className="overview-links">
+          {actions.map(({ href, icon: Icon, label, detail }) =>
+            <Link className="surface" href={href} key={href}>
+              <Icon size={22}/><ArrowRight size={17}/>
+              <h2>{label}</h2><p>{detail}</p>
+            </Link>)}
+        </div>
+        {!pending && staff.role === 'doctor' && <RecentMeasurements/>}
+      </section>
     </WorkspaceFrame>
   );
 }

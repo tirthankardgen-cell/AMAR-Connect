@@ -2,6 +2,7 @@ import { privatePage } from '@/server/http';
 import { WorkspaceFrame } from '@/components/workspace-frame';
 import { StaffProfile } from '@/components/staff-profile';
 import { db } from '@/server/firebase';
+export const metadata = { title: 'My account' };
 export default async function Page() {
   const staff = await privatePage('/dashboard/profile');
   const sites = staff.sites.length

@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
+import { restoreStaff, staffFetch } from '@/lib/staff-client';
 import type { Staff } from '@/lib/staff';
 type Workspace = {
   preview: boolean;
@@ -10,6 +11,17 @@ type Workspace = {
   href: (path: string) => string;
 };
 const Context = createContext<Workspace | null>(null);
+export function RestoreStaff({ destination = '/dashboard' }: { destination?: string }) {
+  useEffect(() => {
+    if (new URLSearchParams(location.hash.slice(1)).has('invite')) return;
+    let disposed = false;
+    void restoreStaff().then(ok => {
+      if (ok && !disposed) location.replace(destination);
+    }).catch(() => { /* Leave public pages available during a connection failure. */ });
+    return () => { disposed = true; };
+  }, [destination]);
+  return null;
+}
 export function WorkspaceProvider({
   children,
   staff = null,
@@ -39,7 +51,7 @@ export function WorkspaceProvider({
     async function check() {
       if (document.hidden || !navigator.onLine) return;
       try {
-        const r = await fetch('/api/staff/session', { cache: 'no-store', signal: abort.signal });
+        const r = await staffFetch('/api/staff/session', { cache: 'no-store', signal: abort.signal });
         if (r.status === 401 || r.status === 403) {
           location.replace('/login');
           return;
@@ -55,11 +67,16 @@ export function WorkspaceProvider({
     const restore = (e: PageTransitionEvent) => {
       if (e.persisted) location.reload();
     };
+    const tabs = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('amar.staff') : null;
+    if (tabs) tabs.onmessage = event => {
+      if (event.data === 'signed-out') location.replace('/login');
+    };
     const timer = setInterval(check, 30000);
     window.addEventListener('focus', check);
     window.addEventListener('online', check);
     window.addEventListener('pageshow', restore);
     return () => {
+      tabs?.close();
       clearInterval(timer);
       abort.abort();
       window.removeEventListener('focus', check);

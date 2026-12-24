@@ -1,16 +1,60 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { AlertTriangle, Pencil, Trash2, X } from 'lucide-react';
+import Image from 'next/image';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { previewReport } from '@/lib/use-patients';
+import type { PatientReport } from '@/lib/patient-history';
+import { AlertTriangle, Download, LoaderCircle, Pencil, Trash2, X } from 'lucide-react';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
-import { friendly, staffRequest } from '@/lib/staff-client';
+import { friendly, staffRequest, uploadPatientImage } from '@/lib/staff-client';
 import type { Patient } from '@/lib/model';
 import { useWorkspace } from './workspace-provider';
 
-export function PatientActions({ patient, edit = false }: { patient: Patient; edit?: boolean }) {
+export function ReportDownload({ patient, compact = false, canExport = true }: {
+  patient: Patient; compact?: boolean; canExport?: boolean;
+}) {
+  const { preview, staff, online } = useWorkspace();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function download() {
+    if (busy || !canExport) return;
+    setBusy(true);
+    setError('');
+    try {
+      const report = preview ? previewReport(patient.id)?.report :
+        await staffRequest<PatientReport>('/api/staff/patients/' + encodeURIComponent(patient.id), {}, 'POST');
+      if (!report || report.preview !== preview || report.patient.id !== patient.id) throw Error();
+      const { downloadReport } = await import('@/lib/patient-pdf');
+      await downloadReport(report);
+    } catch (e) {
+      setError(e instanceof Error && 'status' in e ? friendly(e) : 'Could not prepare the PDF. Check your connection and try again.');
+    } finally { setBusy(false); }
+  }
+  const reason = !canExport ? 'Full report unavailable. Check export permission and record completeness.'
+    : !online ? 'Reconnect to download the report.' : error;
+  return <div className={'export-control' + (compact ? ' compact' : '')}>
+    <button className={'button' + (compact ? '' : ' primary')} disabled={!canExport || busy || !online}
+      aria-label={(busy ? 'Preparing PDF for ' : 'Download patient PDF for ') + patient.name + ', ' + patient.id}
+      title="Full patient history, transcripts and charts" onClick={download}>
+      {busy ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
+      {compact ? 'PDF' : busy ? 'Preparing PDF…' : 'Download patient PDF'}
+    </button>
+    {reason && <small role="status">{reason}
+      {!canExport && staff?.role === 'super_admin' && <Link href={'/dashboard/admin?tab=grants&patient=' + encodeURIComponent(patient.id)}>Review patient access</Link>}
+    </small>}
+  </div>;
+}
+
+export function PatientActions({ patient, edit = false, canUploadPortrait = false }: {
+  patient: Patient; edit?: boolean; canUploadPortrait?: boolean;
+}) {
   const { preview, refresh } = useWorkspace(),
     router = useRouter();
-  const [editOpen, setEditOpen] = useState(edit && !preview),
+  const query = useSearchParams();
+  const [photo, setPhoto] = useState<{ url: string; request: string } | null>(null);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+  const [editOpen, setEditOpen] = useState(false),
     [deleteOpen, setDeleteOpen] = useState(false),
     [confirm, setConfirm] = useState(''),
     [busy, setBusy] = useState(false),
@@ -21,14 +65,28 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
     sexes = PATIENT_SEXES.includes(patient.sex as (typeof PATIENT_SEXES)[number])
       ? PATIENT_SEXES
       : ([patient.sex, ...PATIENT_SEXES] as readonly string[]);
+  function closeEdit() {
+    setEditOpen(false);
+    setPhoto(null);
+    setError('');
+    if (query.has('edit')) {
+      const location = new URL(window.location.href);
+      location.searchParams.delete('edit');
+      window.history.replaceState(null, '', location);
+    }
+  }
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setError('');
+    let edited = false;
     try {
-      await staffRequest(
+      const changed = form.get('name') !== patient.name || form.get('age') !== String(patient.age ?? '') ||
+        form.get('sex') !== patient.sex || form.get('mobile') !== (patient.mobile ?? '');
+      if (changed && !form.get('age')) throw Error('Enter the age to update patient details.');
+      if (changed) await staffRequest(
         url,
         {
           name: form.get('name'),
@@ -44,11 +102,20 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
         },
         'PATCH',
       );
+      edited = changed;
+      if (photo) {
+        const image = new FormData();
+        image.set('file', form.get('file')!);
+        image.set('kind', 'portrait');
+        image.set('requestId', photo.request);
+        image.set('consent', String(form.get('consent')));
+        await uploadPatientImage(url, 'PATCH', image);
+      }
+      closeEdit();
       setNote('Patient details saved.');
-      setEditOpen(false);
       refresh();
     } catch (e) {
-      setError(friendly(e));
+      setError((edited ? 'Details saved. The photo upload failed. ' : '') + friendly(e));
     } finally {
       setBusy(false);
     }
@@ -67,10 +134,10 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
   }
   return (
     <div className="record-actions">
-      <button className="button" onClick={() => setEditOpen(true)}>
+      <button className="button" onClick={() => { setError(''); setEditOpen(true); }}>
         <Pencil size={16} /> Edit
       </button>
-      <button className="button danger" onClick={() => setDeleteOpen(true)}>
+      <button className="button danger" onClick={() => { setConfirm(''); setError(''); setDeleteOpen(true); }}>
         <Trash2 size={16} /> Delete
       </button>
       {note && (
@@ -78,14 +145,14 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
           {note}
         </small>
       )}
-      {editOpen && (
+      {(editOpen || (edit && query.get('edit') === '1')) && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-patient-title"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !busy) setEditOpen(false);
+            if (e.target === e.currentTarget && !busy) closeEdit();
           }}
         >
           <form className="surface staff-card staff-fields modal-card" onSubmit={save}>
@@ -96,11 +163,30 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
                 className="icon-button"
                 aria-label="Close"
                 disabled={busy}
-                onClick={() => setEditOpen(false)}
+                onClick={closeEdit}
               >
                 <X size={16} />
               </button>
             </div>
+            {canUploadPortrait && <div className="portrait-picker">
+              {(photo?.url || patient.photo) && <Image src={photo?.url || patient.photo!} alt="Profile photo preview"
+                width={64} height={64} unoptimized/>}
+              <label className="field">{patient.photo ? 'Replace profile photo' : 'Add profile photo'}
+                <input type="file" name="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+                  onChange={e => {
+                    setError('');
+                    const file = e.target.files?.[0];
+                    if (!file) return setPhoto(null);
+                    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024) {
+                      e.target.value = ''; setPhoto(null);
+                      return setError('Choose a JPEG, PNG or WebP image up to 8 MiB.');
+                    }
+                    setPhoto({ url: URL.createObjectURL(file), request: crypto.randomUUID() });
+                  }}/>
+                <small>JPEG, PNG or WebP · Up to 8 MiB</small>
+              </label>
+              {photo && <label key={photo.request}><input type="checkbox" name="consent" value="confirmed" required/> I have permission to add this photo.</label>}
+            </div>}
             <label className="field">
               Full name
               <input name="name" required maxLength={80} defaultValue={patient.name} />
@@ -112,7 +198,7 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
                 type="number"
                 min={0}
                 max={130}
-                required
+                required={!photo || patient.age !== null}
                 defaultValue={patient.age ?? ''}
               />
             </label>
@@ -146,7 +232,7 @@ export function PatientActions({ patient, edit = false }: { patient: Patient; ed
                 type="button"
                 className="button"
                 disabled={busy}
-                onClick={() => setEditOpen(false)}
+                onClick={closeEdit}
               >
                 Cancel
               </button>

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Staff workspace',
+  title: { default: 'Staff workspace', template: '%s | AMAR Connect' },
   robots: { index: false, follow: false },
   referrer: 'no-referrer' as const,
 };

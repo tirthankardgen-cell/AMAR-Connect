@@ -1,11 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, LayoutGrid, List, Pencil, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, LayoutGrid, List, Pencil, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useDirectory } from '@/lib/use-patients';
 import { initials, monitoringState, type Patient, type Reading } from '@/lib/model';
 import { dateLabel, hasMeasurements } from '@/lib/patient-history';
 import { useCaptureClock, useWorkspace } from './workspace-provider';
+import { ReportDownload } from './patient-admin';
 import { DataMessage, StatusPill } from './ui';
 
 function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: Reading | null; grid: boolean }) {
@@ -27,9 +28,32 @@ function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: R
       <span className="row-time">{measured ? dateLabel(latest?.capturedAt) : 'No measurement'}</span>
       <StatusPill status={state}/>
     </Link>
-    <Link className="row-edit" href={href('/patients/' + encodeURIComponent(patient.id) + '?section=information&edit=1')} prefetch={false} aria-label={'Edit ' + patient.name} title="Edit patient details"><Pencil size={15}/></Link>
+    <div className="directory-actions">
+      {!preview && <Link className="row-edit" href={href('/patients/' + encodeURIComponent(patient.id) + '?section=information&edit=1')} prefetch={false} aria-label={'Edit ' + patient.name + ', ' + patient.id} title="Edit patient details"><Pencil size={15}/></Link>}
+      <ReportDownload patient={patient} compact/>
+    </div>
   </div>;
 }
+export function RecentMeasurements() {
+  const source = useDirectory();
+  const rows = (source.data ?? []).filter(row => row.latest?.capturedAt != null)
+    .sort((a,b) => b.latest!.capturedAt! - a.latest!.capturedAt!).slice(0, 5);
+  return <section className="surface staff-card recent">
+    <div className="section-heading"><h2>Recent measurements</h2>
+      <Link className="text-button" href="/dashboard/patients">All patients <ArrowRight size={15}/></Link>
+    </div>
+    {source.error ? <DataMessage error={{ kind:'unknown', message: source.error }}/> :
+      source.loading ? <DirectorySkeleton/> : !rows.length ? <p>No recent measurements to display.</p> :
+      rows.map(({ patient, latest }) => <Link key={patient.id} className="staff-row row-actions"
+        href={'/dashboard/patients/' + encodeURIComponent(patient.id) + '?section=overview'} prefetch={false}>
+        <div className="identity"><span className="avatar">{initials(patient.name)}</span>
+          <div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div>
+        </div>
+        <time>{dateLabel(latest?.capturedAt)}</time><ArrowRight size={16}/>
+      </Link>)}
+  </section>;
+}
+
 function DirectorySkeleton() {
   return <div className="patient-list" aria-hidden="true">
     {Array.from({ length: 8 }, (_, i) => <div className="patient-row skeleton-row" key={i}>
@@ -39,7 +63,7 @@ function DirectorySkeleton() {
   </div>;
 }
 export function PatientDirectory() {
-  const source = useDirectory(), { refresh, preview } = useWorkspace();
+  const source = useDirectory(), { refresh } = useWorkspace();
   const rows = source.data ?? [];
   const summaries = new Map(rows.map(row => [row.patient.id, row.latest]));
   const [search, setSearch] = useState(''), [sex, setSex] = useState('all'), [age, setAge] = useState('all');
@@ -52,10 +76,12 @@ export function PatientDirectory() {
   const filters = Boolean(search || age !== 'all' || sex !== 'all' || measurement !== 'all');
   function reset() { setSearch(''); setSex('all'); setAge('all'); setMeasurement('all'); }
   return <>
-    <div className="page-heading"><div><h1>Patient directory</h1><p>{source.data ? rows.length + (preview ? ' fictional patients' : ' registered patients') : 'Patient records'}</p></div></div>
+    <div className="page-heading directory-heading"><div><h1>Patient directory</h1>
+      <p>Open a record to review visits, readings and transcripts.</p></div>
+      {source.data && <span className="directory-total">{rows.length} {rows.length === 1 ? 'patient' : 'patients'}</span>}</div>
     <section className="surface directory" aria-label="Patient records">
-      <div className="directory-tools"><div className="searchbox"><Search size={18}/><input aria-label="Search by patient name or ID" placeholder="Search by patient name or ID" value={search} onChange={e => setSearch(e.target.value)}/></div>
-        <select className="select" aria-label="Sort patients" value={sort} onChange={e => setSort(e.target.value)}><option value="name">Name A–Z</option><option value="newest">Newest first</option></select>
+      <div className="directory-tools"><div className="searchbox"><Search size={18}/><input type="search" aria-label="Search by patient name or ID" placeholder="Search by patient name or ID" value={search} onChange={e => setSearch(e.target.value)}/></div>
+        <select className="select" aria-label="Sort patients" value={sort} onChange={e => setSort(e.target.value)}><option value="name">Name A–Z</option><option value="newest">Recently registered</option></select>
         <div className="view-switch"><button aria-label="List view" aria-pressed={!grid} onClick={() => setGrid(false)}><List size={16}/></button><button aria-label="Grid view" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid size={16}/></button></div>
         <button className="icon-button" aria-label="Refresh patient records" onClick={refresh}><RefreshCw size={16}/></button></div>
       <div className="directory-filters"><SlidersHorizontal size={15}/>
@@ -66,9 +92,9 @@ export function PatientDirectory() {
       {source.error ? <DataMessage error={{kind:'unknown',message:source.error}}/> :
         source.loading ? <DirectorySkeleton/> : !rows.length ? <DataMessage empty/> :
         !visible.length ? <div className="empty"><h2>No matching patients</h2><button className="button" onClick={reset}>Clear filters</button></div> : <>
-          {!grid && <div className="list-heading" aria-hidden="true"><span>Patient / identifier</span><span>Age / sex</span><span>Last measurement</span><span>Status</span></div>}
+          {!grid && <div className="list-heading" aria-hidden="true"><span>Patient & ID</span><span>Age & sex</span><span>Last measurement</span><span>Status</span><span>Actions</span></div>}
           <div className={grid ? 'patient-grid' : 'patient-list'}>{visible.map(p => <DirectoryEntry key={p.id} patient={p} latest={summaries.get(p.id) ?? null} grid={grid}/>)}</div>
-          <div className="directory-count">{visible.length} of {rows.length} patients <ChevronRight size={12}/></div></>}
+          <div className="directory-count">Showing {visible.length} of {rows.length} patients</div></>}
     </section>
   </>;
 }

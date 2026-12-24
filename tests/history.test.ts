@@ -2,9 +2,44 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePatient, normalizeReading, normalizeTranscript } from '../src/lib/model.ts';
 import { buildVisits, captureLocation, measurementRows, normalizeCare, normalizeSession, hasMeasurements } from '../src/lib/patient-history.ts';
+import { hasTranscriptText, recordTitle, visitTitle } from '../src/lib/patient-history.ts';
+import { previewCare, previewHistory, previewPatients, previewReading, previewSessions, previewTranscripts } from '../src/lib/preview.ts';
 import { traceGeometry } from '../src/lib/trace.ts';
 import { validatePatientInput } from '../src/lib/patient-profile.ts';
 
+test('every fictional visit has patient- and session-matched text, including speech-only visits', () => {
+  for (const { id } of previewPatients) {
+    const visits = buildVisits(id, previewSessions(id), previewHistory(id), previewReading(id), previewTranscripts(id), previewCare(id));
+    if (id === 'DEMO-001') assert.equal(visits.length, 2);
+    if (id === 'DEMO-006') assert.equal(visits[0].readings.length, 0);
+    if (id === 'DEMO-008') assert.equal(visits.length, 0);
+    for (const visit of visits) {
+      assert.ok(hasTranscriptText(visit));
+      assert.ok(visit.transcripts.every(t => t.sessionId === visit.id && t.patientId === id));
+    }
+  }
+});
+test('late transcripts stay with their own visit, ordered by capture and segment time', () => {
+  const speech = (patient: string, session: string | null, start: number) => normalizeTranscript(patient, 't' + start, {
+    monitoring_session_id: session, started_at: start, uploaded_at: 5000 - start, segments: [
+      {start_ms: 500, end_ms: 800, text: 'second'}, {start_ms: 0, end_ms: 400, text: 'first'},
+    ],
+  })!;
+  const visits = buildVisits('a', [normalizeSession('a', 'missing', { started_at: 5 })!], [], null,
+    [speech('a','voice',200), speech('b','missing',100), speech('a','voice',10), speech('a',null,50)], []);
+  assert.equal(visits.length,3);
+  assert.deepEqual(visits[0].transcripts.map(t => t.startedAt), [10,200]);
+  assert.deepEqual(visits[0].transcripts[0].segments.map(s => s.text), ['first','second']);
+  assert.equal(visitTitle(visits[1]), 'Session unrecorded');
+  assert.equal(hasTranscriptText(visits[2]), false);
+  assert.equal(visits[2].transcripts.length, 0);
+});
+test('record page labels distinguish a transcript search from the full visit timeline', () => {
+  assert.equal(recordTitle('history'), 'Visit history');
+  assert.equal(recordTitle('transcripts'), 'Transcripts');
+  assert.equal(recordTitle('overview'), 'Latest readings');
+  assert.equal(recordTitle('unknown'), 'Patient profile');
+});
 test('capture location and operator belong to the original recording, including a measured zero', () => {
   const gps = { status:'fix', age_seconds:0.2, captured_at:9800, values:{latitude:0,longitude:-4} };
   const reading = (data: unknown) => normalizeReading('a','r',{timestamp:10000,operator:'Measuring operator',module1:{gps:data}})!;

@@ -1,7 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { ProfileFields } from './staff-login';
-import { roleNames, type Staff } from '@/lib/staff';
+import { staffTitles, staffTitle, type Staff } from '@/lib/staff';
 import { friendly, staffRequest } from '@/lib/staff-client';
 export function StaffProfile({
   initial,
@@ -37,7 +37,7 @@ export function StaffProfile({
     <section className="staff-page">
       <div className="page-heading">
         <div>
-          <h1>{staff.role === 'doctor' ? 'My doctor profile' : 'My staff profile'}</h1>
+          <h1>My account</h1>
           <p>{staff.email}</p>
         </div>
         {!editing && (
@@ -55,21 +55,20 @@ export function StaffProfile({
       </div>
       {staff.status === 'pending' && (
         <p className="notice">
-          Your profile is awaiting administrator verification. Patient access becomes available after
-          approval and a current access grant.
+          Your administrator will review your request before you can use the workspace.
         </p>
       )}
       {editing ? (
         <form className="surface staff-card" onSubmit={save}>
           <fieldset className="staff-fields" disabled={busy}>
             <ProfileFields
-              doctor={staff.role === 'doctor'}
+              doctor={staff.role === 'doctor' && !staff.byRequest}
               value={value}
               change={(p) => setValue({ ...value, ...p })}
             />
             {staff.role === 'doctor' && (
               <p className="muted">
-                Changing professional details sends your profile for verification again.
+                Changing these details sends your profile back for approval.
               </p>
             )}
             <div className="form-actions">
@@ -84,12 +83,12 @@ export function StaffProfile({
         <dl className="surface facts">
           {[
             ['Full name', staff.name],
-            ['Role', roleNames[staff.role]],
+            ['Role', staffTitles[staffTitle(staff)]],
             [
               'Status',
-              { pending: 'Awaiting verification', active: 'Active', disabled: 'Disabled' }[staff.status],
+              { pending: 'Awaiting approval', active: 'Active', disabled: 'Disabled' }[staff.status],
             ],
-            ...(staff.role === 'doctor'
+            ...(staff.role === 'doctor' && !staff.byRequest
               ? [
                   ['Specialty', staff.specialty],
                   ['Medical registration number', staff.registration],

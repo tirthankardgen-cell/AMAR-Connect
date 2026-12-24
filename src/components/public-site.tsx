@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, ArrowRight, AudioLines, ClipboardList, HeartPulse, Radio, Stethoscope } from 'lucide-react';
+import { ArrowLeft, ArrowRight, AudioLines, Building2, ClipboardList, HeartPulse, Landmark, Radio, ShieldCheck, Stethoscope, Tablet } from 'lucide-react';
 import { PROJECT_NAME } from '@/lib/site-metadata';
 import { portalNames } from '@/lib/staff';
 import type { ReactNode } from 'react';
@@ -27,7 +27,7 @@ export function PublicSite({ children, loginPage = false, current }: { children:
                 aria-current={current === href ? 'page' : undefined}>{name}</Link>)}
             </nav>
             <Link className="button primary" href="/login">
-              Sign in <ArrowRight size={16} />
+              Staff sign in <ArrowRight size={16} />
             </Link>
           </>
         )}
@@ -36,9 +36,9 @@ export function PublicSite({ children, loginPage = false, current }: { children:
       <footer className="public-footer">
         <strong>AMAR Connect</strong>
         <div>
-          <Link href="/contact" aria-current={current === '/contact' ? 'page' : undefined}>Project contact</Link>
+          <Link href="/contact" aria-current={current === '/contact' ? 'page' : undefined}>Enquiries</Link>
           <Link href="/privacy" aria-current={current === '/privacy' ? 'page' : undefined}>Privacy</Link>
-          {!loginPage && <Link href="/demo">Fictional demo</Link>}
+          {!loginPage && <Link href="/demo">Sample records</Link>}
         </div>
       </footer>
     </div>
@@ -50,17 +50,16 @@ export function PublicHome() {
       <section className="public-hero">
         <div>
           <div className="product-name">Automated Medical Assessment &amp; Recording</div>
-          <h1>Health screening in the field.</h1>
+          <h1>Field screening.<br/><span>Connected care.</span></h1>
           <p>
-            Record a patient visit offline, then bring the readings, ECG and conversation together for
-            clinical review when the gateway connects.
+            Capture visits offline. Review measurements, ECG traces and transcripts together when the field team reconnects.
           </p>
           <div className="hero-actions">
             <Link className="button primary" href="/demo">
-              Explore a sample record <ArrowRight size={16} />
+              Explore sample patients <ArrowRight size={16} />
             </Link>
-            <Link className="text-button" href="/how-it-works">
-              How it works
+            <Link className="text-button" href="#portals-title">
+              Find your portal
             </Link>
           </div>
         </div>
@@ -74,35 +73,36 @@ export function PublicHome() {
               alt="AMAR touchscreen home with Start Screening, Patient Records and Device & Settings"
             />
           </div>
-          <figcaption>Module 2 · Field screening touchscreen</figcaption>
+          <figcaption><Tablet size={15}/>Module 2 · Field screening touchscreen</figcaption>
         </figure>
       </section>
       <section className="portal-directory" aria-labelledby="portals-title">
-        <h2 id="portals-title">Choose your portal</h2>
+        <h2 id="portals-title">Access AMAR Connect</h2>
+        <p>New to the team? Sign in through Clinical or Centre to request access from your administrator.</p>
         <ul>
-          {[
-            [portalNames.doctor, 'Doctors and clinicians', '/login?role=doctor'],
-            ['AMAR Public Health', 'Government health departments', '/public-health'],
-            [portalNames.device_operator, 'Hospitals and screening centres', '/login?role=operator'],
-            [portalNames.super_admin, 'Central administrator', '/login?role=admin'],
-          ].map(([name, audience, href]) => (
+          {([
+            [portalNames.doctor, 'Doctors and clinical experts', '/login?role=doctor', Stethoscope],
+            [portalNames.device_operator, 'Patient intake and devices', '/login?role=operator', Building2],
+            [portalNames.super_admin, 'Administration and access', '/login?role=admin', ShieldCheck],
+            ['AMAR Public Health', 'Department information', '/public-health', Landmark],
+          ] as const).map(([name, audience, href, Icon]) => (
             <li key={href}><Link href={href}>
-              <strong>{name}</strong><small>{audience}</small><ArrowRight size={16} aria-hidden="true" />
+              <Icon size={20}/><strong>{name}</strong><small>{audience}</small><ArrowRight size={16} aria-hidden="true" />
             </Link></li>
           ))}
         </ul>
       </section>
       <section className="sample-visits" aria-labelledby="sample-visits-title">
-        <h2 id="sample-visits-title">Explore a fictional visit</h2>
+        <h2 id="sample-visits-title">Inside a sample patient record</h2>
         <div>
           <Link href="/demo/patients/DEMO-001?section=history">
             <HeartPulse aria-hidden="true" />
-            <span><strong>Readings and ECG</strong><small>Review recorded vitals, rhythm strips and care decisions across two visits.</small></span>
+            <span><strong>Visit history</strong><small>Compare readings, ECG traces and care notes across two visits.</small></span>
             <ArrowRight size={18} aria-hidden="true" />
           </Link>
           <Link href="/demo/patients/DEMO-006?section=transcripts">
             <AudioLines aria-hidden="true" />
-            <span><strong>Transcript-only visit</strong><small>Read the speaker-labelled conversation and download the visit as a PDF.</small></span>
+            <span><strong>Visit transcripts</strong><small>Follow the speakers and download a patient report as a PDF.</small></span>
             <ArrowRight size={18} aria-hidden="true" />
           </Link>
         </div>
@@ -130,8 +130,7 @@ export function PublicHome() {
             <Stethoscope />
             <h3>Review the history</h3>
             <p>
-              Invited doctors review the records authorized for their clinic or camp. A complete grant
-              can also allow a PDF download.
+              Clinicians review each visit and can download a patient report when authorized.
             </p>
           </article>
         </div>
@@ -153,7 +152,7 @@ const contents = {
       ],
       [
         'In the dashboard',
-        'Invited staff sign in with a verified work email. Doctors review registered patients and export a full report when consent includes that action.',
+        'Staff sign in with a verified work email. Approved clinicians can open patient records and download a PDF when consent covers the complete report.',
       ],
     ],
   },
@@ -183,7 +182,7 @@ const contents = {
       ],
       [
         'Staff and patient records',
-        'Staff profiles contain work identity, professional registration information and assigned clinics or camps. Authorized staff can review these details. A doctor needs recorded authorization for access to a patient.',
+        'Staff profiles include a work identity, assigned clinics and any professional details supplied. Approved clinical staff can view registered patients. Patient permissions can restrict the visits and sections they see. A full report requires separate export authorization.',
       ],
       [
         'Reports and enquiries',
@@ -200,8 +199,7 @@ export function PublicInfo({ section }: { section: keyof typeof contents | 'cont
         {section === 'contact' ? (
           <>
             <p>
-              For device and software enquiries, use the AMAR project’s GitHub channel. For patient
-              records or staff invitations, contact the administrator at your screening site.
+              For device and software enquiries, use the AMAR project’s GitHub channel. For patient records, contact your screening site. To join a team, sign in and request access.
             </p>
             <a className="button primary" href="https://github.com/tirthankardgen-cell/AMAR/issues">
               Project enquiries <ArrowRight size={16} />

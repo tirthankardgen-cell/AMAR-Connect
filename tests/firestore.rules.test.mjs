@@ -12,6 +12,7 @@ import {
   issueInvite,
   invitation,
   startSession,
+  endSession,
   requireSession,
   changeStaff,
   revokeInvitation,
@@ -140,6 +141,23 @@ test('choosing a login checks the verified membership and preserves its role', a
   const token = await idToken(admin.email);
   await rejectCode(() => startSession({ idToken: token, loginRole: 'device_operator' }), 'login_role');
   assert.equal((await startSession({ idToken: token, loginRole: 'super_admin' })).staff.role, 'super_admin');
+});
+test('session renewal checks current membership, original authentication and explicit sign-out', async (t) => {
+  const address = email('returning');
+  await makeUser(address);
+  const token = await idToken(address);
+  await rejectCode(() => startSession({ idToken: token, action: 'resume' }), 'denied');
+  const { staff } = await startSession({ idToken: token, action: 'request', title: 'doctor', name: 'Sample' });
+  const verified = await staffAuth().verifyIdToken(token, true);
+  const earlier = verified.auth_time - 86400;
+  t.mock.method(staffAuth(), 'verifyIdToken', async () => ({ ...verified, auth_time: earlier }));
+  await rejectCode(() => startSession({ idToken: token }), 'signin');
+  const renewed = await startSession({ idToken: token, action: 'resume' });
+  assert.equal((await requireSession(renewed.cookie)).uid, staff.uid);
+  await endSession(renewed.cookie);
+  await rejectCode(() => requireSession(renewed.cookie), 'denied');
+  await db().doc('staff/' + staff.uid).update({ sessionsInvalidBefore: Date.now() });
+  await rejectCode(() => startSession({ idToken: token, action: 'resume' }), 'denied');
 });
 test('direct patient, doctor, grant, audit, counter and original access is closed, including signed-in browsers', async () => {
   for (const context of [
@@ -279,6 +297,17 @@ test('operator intake retries are idempotent and attributed, with scoped correct
   assert.equal(view.devices[0].state, 'Unknown');
   assert.equal(view.patients[0].notes, undefined);
 });
+// Other test runs may already have populated more than one page of the shared emulator.
+async function directoryEntry(staff, patient) {
+  let cursor = '';
+  do {
+    const page = await directory(staff, cursor);
+    const entry = page.rows.find(row => row.patient.id === patient);
+    if (entry) return entry;
+    cursor = page.next;
+  } while (cursor);
+  return undefined;
+}
 test('site consent, visit scope, original media, PDF release and revocation govern all clinical reads', async () => {
   const patient = first.id,
     p = db().collection('patients').doc(patient);
@@ -321,7 +350,7 @@ test('site consent, visit scope, original media, PDF release and revocation gove
     expires: Date.now() + 86400000,
   };
   const g = await adminChange(admin, base);
-  assert.ok((await directory(doctor, '')).rows.some((r) => r.patient.id === patient));
+  assert.ok(await directoryEntry(doctor, patient));
   const report = await clinicalRecord(doctor, patient, true);
   assert.equal(report.canExport, true);
   assert.equal(
@@ -358,12 +387,11 @@ test('site consent, visit scope, original media, PDF release and revocation gove
   assert.equal(restricted.canExport, false);
   assert.ok(!restricted.report.visits.some((v) => v.id === 's2'));
   await rejectCode(() => clinicalRecord(doctor, patient, true), 'scope');
-  const fullRows = await directory(doctor, '');
-  assert.equal(fullRows.rows.find((r) => r.patient.id === patient).latest.id, 'r1');
+  assert.equal((await directoryEntry(doctor, patient)).latest.id, 'r1');
   await adminChange(admin, { action: 'revokeGrant', id: g.id });
   await rejectCode(() => clinicalRecord(doctor, patient), 'missing');
   await rejectCode(() => imageBytes(doctor, patient, 'original'), 'missing');
-  assert.ok(!(await directory(doctor, '')).rows.some((r) => r.patient.id === patient));
+  assert.equal(await directoryEntry(doctor, patient), undefined);
   const limited = await adminChange(admin, {
     ...base,
     sections: ['transcripts'],
@@ -420,6 +448,54 @@ test('an operator can retry both halves of a large original and keep its attribu
     )[0],
     false,
   );
+});
+test('verified staff request access without enrollment and wait for an administrator', async () => {
+  for (const title of ['doctor', 'clinical_expert', 'device_operator']) {
+    const address = email('request-' + title);
+    await makeUser(address, null);
+    const token = await idToken(address);
+    await rejectCode(() => startSession({ idToken: token }), 'request_access');
+    await rejectCode(() => startSession({ idToken: token, action: 'request', title: 'super_admin' }), 'invalid');
+    const result = await startSession({ idToken: token, action: 'request', name: 'Sample applicant', title });
+    const applicant = result.staff;
+    assert.equal(applicant.status, 'pending');
+    assert.equal(applicant.expert, title === 'clinical_expert');
+    assert.deepEqual(applicant.sites, []);
+    await rejectCode(() => requireSession(result.cookie, applicant.role), 'denied');
+    const review = {action:'reviewRequest',uid:applicant.uid,decision:'approve',site:siteA,revision:1};
+    await adminChange(admin, review);
+    await rejectCode(() => adminChange(admin, review), 'conflict');
+    const approved = await requireSession(result.cookie, applicant.role);
+    assert.equal(approved.status,'active');
+    assert.deepEqual(approved.sites,[siteA]);
+    assert.equal((await startSession({idToken:token})).staff.status, 'active');
+  }
+  const address = email('declined');
+  await makeUser(address, null);
+  const r = await startSession({ idToken: await idToken(address), action:'request', title:'doctor', name:'Sample applicant' });
+  await adminChange(admin,{ action:'reviewRequest', uid:r.staff.uid, decision:'decline', revision:1 });
+  await rejectCode(() => requireSession(r.cookie), 'denied');
+});
+test('editing a profile adds a consented portrait without creating a visit', async () => {
+  const patient = second.id;
+  const before = await clinicalRecord(doctor, patient);
+  const form = new FormData();
+  form.set('patient', patient);
+  form.set('kind', 'portrait');
+  form.set('requestId', randomUUID());
+  form.set('file', new File([readFileSync('public/favicon.png')], 'fixture.png', {type:'image/png'}));
+  await rejectCode(() => attach(doctor, form), 'invalid');
+  form.set('consent','confirmed');
+  await attach(doctor, form);
+  await attach(doctor, form);
+  const updated = await clinicalRecord(doctor, patient);
+  assert.ok(updated.report.patient.photo.endsWith(form.get('requestId')));
+  assert.equal(updated.report.patient.photoOperator, doctor.name);
+  form.set('requestId', randomUUID());
+  await attach(doctor, form);
+  const replaced = await clinicalRecord(doctor, patient);
+  assert.equal(replaced.report.pastPortraits.length, 1);
+  assert.equal(replaced.report.visits.length, before.report.visits.length);
 });
 test('expired or cancelled invitations and disabled doctor sessions do not grant access', async () => {
   const emailAddr = email('expired'),

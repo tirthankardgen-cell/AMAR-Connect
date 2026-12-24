@@ -1,6 +1,14 @@
 import { finite, imageUrl, record, text, timestamp, type Patient, type Reading, type Transcript } from './model.ts';
 import type { PatientImage } from './patient-images.ts';
 
+export const recordSections = {
+  information: 'Patient profile', overview: 'Latest readings', history: 'Visit history', transcripts: 'Transcripts',
+};
+export function recordTitle(section?: string) {
+  return section && Object.hasOwn(recordSections, section)
+    ? recordSections[section as keyof typeof recordSections] : recordSections.information;
+}
+
 export const careLabels: Record<string, string> = {
   checkup: 'Checkup', recommended: 'Recommended', not_recommended: 'Not recommended',
   ai_suggestion: 'AI suggestion', treatment_done: 'Treatment performed', treatment_not_done: 'Treatment not performed',
@@ -34,13 +42,17 @@ export function normalizeSession(patientId: string, id: string, raw: unknown): S
 }
 
 export type Visit = { id: string | null; session?: Session; at: number | null; readings: Reading[]; care: CareEvent[]; transcripts: Transcript[]; images: RecordImage[] };
+export const visitTime = (visit: Visit) => visit.session?.startedAt ?? visit.at;
+export const visitTitle = (visit: Visit) => visit.id ? dateLabel(visitTime(visit)) : 'Session unrecorded';
+export const hasTranscriptText = (visit: Visit) => visit.transcripts.some(t => t.fullText || t.segments.length);
+export const missingTranscript = 'No transcript is available for this visit.';
 export type ProfileChange = { id: string; at: number | null; operator: string | null; fields: string[] };
 export function normalizeProfileChange(patientId: string, id: string, raw: unknown): ProfileChange | null {
   const d = record(raw);
   if (d.patient_id !== patientId || !Array.isArray(d.fields)) return null;
   return {id, at: timestamp(d.edited_at), operator: text(d.operator), fields: d.fields.filter((v): v is string => typeof v === 'string')};
 }
-export type PatientReport = { patient: Patient; visits: Visit[]; preview: boolean; profileChanges?: ProfileChange[] };
+export type PatientReport = { patient: Patient; visits: Visit[]; preview: boolean; profileChanges?: ProfileChange[]; pastPortraits?: RecordImage[] };
 export function buildVisits(patientId: string, sessions: Session[], history: Reading[], latest: Reading | null, transcripts: Transcript[], care: CareEvent[], images: PatientImage[] = []): Visit[] {
   const groups = new Map<string | null, Visit>();
   function group(id: string | null, at: number | null) {
@@ -54,9 +66,8 @@ export function buildVisits(patientId: string, sessions: Session[], history: Rea
     visit.session = s;
     visit.images.push(...s.images);
   });
-  const currentPortrait = images.find(im => im.kind === 'portrait' && im.patientId === patientId);
   for (const image of images) {
-    if (image.patientId === patientId && image !== currentPortrait) group(image.sessionId, image.at).images.push(image);
+    if (image.patientId === patientId && image.kind !== 'portrait') group(image.sessionId, image.at).images.push(image);
   }
   care.filter(e => e.patientId === patientId).forEach(e => group(e.sessionId, e.at).care.push(e));
   transcripts.filter(t => t.patientId === patientId).forEach(t => group(t.sessionId, t.startedAt).transcripts.push(t));
@@ -151,7 +162,7 @@ export const profileFields = (p: Patient) => [
   ['Patient ID', p.displayId ?? p.id], ...(p.displayId && p.displayId !== p.id ? [['Record ID', p.id]] : []),
   ['Age', p.age === null ? 'Not recorded' : p.age + ' years'], ['Sex', p.sex],
   ['Mobile number', p.mobile ?? 'Not recorded'], ['Registered', dateLabel(p.registeredAt)],
-  ['Patient creator', p.createdBy ?? 'Operator not recorded'],
+  ['Registered by', p.createdBy ?? 'Operator not recorded'],
   ...(p.editedBy ? [['Last edited by', p.editedBy + ' · ' + dateLabel(p.editedAt)]] : []),
   ...(p.photoOperator ? [['Photo uploaded by', p.photoOperator]] : []),
   ...[['Clinician',p.clinician], ['Ward',p.ward], ['Bed',p.bed], ['Other contact',p.contact], ['Device',p.deviceId], ['Profile notes',p.notes]]

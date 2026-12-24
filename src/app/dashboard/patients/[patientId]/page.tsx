@@ -2,7 +2,10 @@ import { privatePage } from '@/server/http';
 import { reviewRoles } from '@/lib/staff';
 import { WorkspaceFrame } from '@/components/workspace-frame';
 import { PatientDetail } from '@/components/patient-detail';
-export const metadata = { title: 'Patient record' };
+import { recordTitle } from '@/lib/patient-history';
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
+  return { title: recordTitle((await searchParams).section) };
+}
 export default async function Page({
   params,
   searchParams,

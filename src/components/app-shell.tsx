@@ -6,16 +6,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ClipboardList,
-  Home,
+  LayoutDashboard,
   LogOut,
   Menu,
   Shield,
-  Stethoscope,
+  CircleUserRound,
   UsersRound,
   X,
 } from 'lucide-react';
-import { portalNames, roleNames } from '@/lib/staff';
-import { staffRequest } from '@/lib/staff-client';
+import { portalNames, staffTitles, staffTitle } from '@/lib/staff';
+import { signOutStaff } from '@/lib/staff-client';
 import { useWorkspace } from './workspace-provider';
 import { PatientNavigation } from './patient-navigation';
 export function AppShell({ children }: { children: ReactNode }) {
@@ -43,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [menu]);
   async function logout() {
     try {
-      await staffRequest('/api/staff/session', undefined, 'DELETE');
+      await signOutStaff();
       location.replace('/login');
     } catch {
       setError('Sign-out failed. Check your connection and retry.');
@@ -55,22 +55,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         { url: '/', label: 'Public website', Icon: ArrowLeft },
       ]
     : [
-        { url: '/dashboard', label: 'Staff home', Icon: Home },
+        { url: '/dashboard', label: 'Overview', Icon: LayoutDashboard },
         ...(staff &&
         (staff.role === 'doctor' || staff.role === 'super_admin') &&
         staff.status === 'active'
           ? [{ url: href('/'), label: 'Patient directory', Icon: UsersRound }]
           : []),
-        ...(staff?.role === 'super_admin'
-          ? [{ url: '/dashboard/admin', label: 'Staff and access', Icon: Shield }]
+        ...(staff?.role === 'super_admin' && staff.status === 'active'
+          ? [{ url: '/dashboard/admin', label: 'Team & access', Icon: Shield }]
           : []),
-        ...(staff?.role === 'device_operator'
-          ? [{ url: '/dashboard/operations', label: 'Intake and devices', Icon: ClipboardList }]
+        ...(staff?.role === 'device_operator' && staff.status === 'active'
+          ? [{ url: '/dashboard/operations', label: 'Intake & devices', Icon: ClipboardList }]
           : []),
         {
           url: '/dashboard/profile',
-          label: staff?.role === 'doctor' ? 'My doctor profile' : 'My profile',
-          Icon: Stethoscope,
+          label: 'My account',
+          Icon: CircleUserRound,
         },
       ];
   return (
@@ -90,14 +90,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           {menu ? <X size={18} /> : <Menu size={18} />} Menu
         </button>
         <span className="mobile-portal">
-          <Image src="/favicon.png" width={26} height={26} alt="" unoptimized />
+          <Image src="/favicon.png?v=20261224" width={26} height={26} alt="" unoptimized />
           {portal}
         </span>
       </header>
       {menu && <button className="scrim" aria-label="Close navigation" onClick={close} />}
       <aside id="sidebar" className={'sidebar' + (menu ? ' open' : '')}>
         <Link className="brand" href={preview ? '/' : '/dashboard'} onNavigate={close}>
-          <Image src="/app-icon-192.png" width={38} height={38} alt="" unoptimized />
+          <Image src="/app-icon-192.png?v=20261224" width={38} height={38} alt="" unoptimized />
           {portal}
         </Link>
         <nav aria-label={patientPage ? 'Patient record' : 'Workspace'}>
@@ -120,11 +120,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="sidebar-status">
           {preview ? (
-            <span className="cloud-status">Sample data</span>
+            <Link className="nav-item" href="/login"><CircleUserRound size={17}/>Staff sign in</Link>
           ) : (
             <>
               <small>
-                {staff?.name} · {staff && roleNames[staff.role]}
+                <strong>{staff?.name}</strong>{staff && staffTitles[staffTitle(staff)]}
               </small>
               <button className="nav-item" onClick={logout}>
                 <LogOut size={16} />
@@ -136,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="workspace">
-        {preview && <div className="preview-notice">Fictional patient demonstration</div>}
+        {preview && <div className="preview-notice">Demo workspace · All patient records are fictional</div>}
         {!online && !preview && (
           <div className="preview-notice">Offline · Reconnect to refresh staff records</div>
         )}

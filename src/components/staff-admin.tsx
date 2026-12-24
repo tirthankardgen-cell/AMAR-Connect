@@ -1,28 +1,32 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { Copy, UserPlus } from 'lucide-react';
-import { roleNames, roles, sections, type Role, type Staff } from '@/lib/staff';
+import { dateLabel } from '@/lib/patient-history';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Copy, RefreshCw, UserPlus, UsersRound, Building2, ShieldCheck, ScrollText } from 'lucide-react';
+import { membership, staffTitle, staffTitles, sections, type StaffTitle, type Staff } from '@/lib/staff';
 import { staffRequest, friendly } from '@/lib/staff-client';
 import type { adminOverview } from '@/server/administration';
 type Overview = Awaited<ReturnType<typeof adminOverview>>;
 const labels = {
-  staff: 'Staff profiles',
-  sites: 'Clinics and devices',
+  staff: 'Team',
+  sites: 'Sites & devices',
   grants: 'Patient access',
-  audit: 'Audit activity',
+  audit: 'Activity log',
 };
-const stamp = (v: number | null) => (v ? new Date(v).toLocaleString() : 'Time unknown');
+const icons = { staff: UsersRound, sites: Building2, grants: ShieldCheck, audit: ScrollText };
+type Tab = keyof typeof labels;
+const sectionNames = { profile: 'Patient profile', readings: 'Measurements', care: 'Care notes', transcripts: 'Transcripts', images: 'Images' };
 function data(form: HTMLFormElement) {
   return Object.fromEntries(new FormData(form)) as Record<string, string>;
 }
-function RoleSelect({ value, change }: { value: Role; change: (v: Role) => void }) {
+function RoleSelect({ value, change }: { value: StaffTitle; change: (v: StaffTitle) => void }) {
   return (
     <label className="field">
       Role
-      <select value={value} onChange={(e) => change(e.target.value as Role)}>
-        {roles.map((r) => (
+      <select value={value} onChange={(e) => change(e.target.value as StaffTitle)}>
+        {Object.entries(staffTitles).map(([r, label]) => (
           <option key={r} value={r}>
-            {roleNames[r]}
+            {label}
           </option>
         ))}
       </select>
@@ -51,7 +55,7 @@ function MemberForm({
   sites: Overview['sites'];
   save: (v: Record<string, unknown>) => Promise<boolean>;
 }) {
-  const [role, setRole] = useState(member.role),
+  const [role, setRole] = useState(staffTitle(member)),
     [status, setStatus] = useState(member.status);
   return (
     <form
@@ -63,7 +67,7 @@ function MemberForm({
           action: 'membership',
           uid: member.uid,
           revision: member.revision,
-          role,
+          ...membership(role),
           status,
           sites: f.getAll('sites'),
           verification: f.get('verification'),
@@ -71,7 +75,7 @@ function MemberForm({
       }}
     >
       <p>{member.email}</p>
-      {member.role === 'doctor' && (
+      {member.role === 'doctor' && !member.byRequest && (
         <dl className="facts">
           <div>
             <dt>Specialty</dt>
@@ -92,30 +96,56 @@ function MemberForm({
       <label className="field">
         Profile status
         <select value={status} onChange={(e) => setStatus(e.target.value as Staff['status'])}>
-          <option value="pending">Awaiting verification</option>
+          <option value="pending">Awaiting approval</option>
           <option value="active">Active</option>
           <option value="disabled">Disabled</option>
         </select>
       </label>
-      {role === 'doctor' && status === 'active' && (
+      {membership(role).role === 'doctor' && status === 'active' && !(member.byRequest && member.role === 'doctor') && (
         <label className="field">
           Clinician verification reference
           <input name="verification" required maxLength={160} />
         </label>
       )}
-      <button className="button primary">Save membership</button>
+      <button className="button primary">Save changes</button>
     </form>
   );
 }
 export function StaffAdmin({ initial, actor }: { initial: Overview; actor: string }) {
   const [model, setModel] = useState(initial),
-    [tab, setTab] = useState<keyof typeof labels>('staff'),
     [inviteOpen, setInviteOpen] = useState(false);
-  const [role, setRole] = useState<Role>('doctor'),
+  const [role, setRole] = useState<StaffTitle>('doctor'),
     [link, setLink] = useState(''),
     [error, setError] = useState(''),
     [note, setNote] = useState(''),
     [busy, setBusy] = useState(false);
+  const query = useSearchParams();
+  const router = useRouter();
+  const selected = query.get('tab');
+  const tab: Tab = selected === 'sites' || selected === 'grants' || selected === 'audit' ? selected : 'staff';
+  const requests = model.members.filter(m => m.byRequest && m.status === 'pending');
+  async function refresh() {
+    setBusy(true);
+    setNote('');
+    setError('');
+    try {
+      const updated = await staffRequest<Overview>('/api/staff/admin');
+      setModel(updated);
+      if (!site) setSite(updated.sites[0]?.id ?? '');
+      setNote('Team updated.');
+    } catch (error) { setError(friendly(error)); }
+    finally { setBusy(false); }
+  }
+  const [site, setSite] = useState(initial.sites[0]?.id ?? '');
+  function setTab(next: Tab) {
+    const url = new URL(location.href);
+    url.searchParams.set('tab', next);
+    url.searchParams.delete('patient');
+    router.push(url.pathname + url.search, { scroll: false });
+    setInviteOpen(false);
+    setNote('');
+    setError('');
+  }
   async function save(input: Record<string, unknown>) {
     if (busy) return false;
     setBusy(true);
@@ -127,11 +157,18 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
         setLink(location.origin + '/login#invite=' + result.invite);
         setInviteOpen(false);
       }
-      setModel(await staffRequest<Overview>('/api/staff/admin'));
+      try {
+        const updated = await staffRequest<Overview>('/api/staff/admin');
+        setModel(updated);
+        if (!site) setSite(updated.sites[0]?.id ?? '');
+      } catch {
+        setError('Saved, but the list could not refresh. Keep any invitation link and reload the page.');
+        return true;
+      }
       setNote(
         result.invite
           ? 'Invitation created. Share the link privately with the invited person.'
-          : 'Changes saved.',
+          : input.action === 'reviewRequest' ? (input.decision === 'approve' ? 'Access approved.' : 'Request declined.') : 'Changes saved.',
       );
       return true;
     } catch (e) {
@@ -144,7 +181,8 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
   async function invite(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    await save({ action: 'invite', email: f.get('email'), sites: f.getAll('sites'), role });
+    await save({ action: 'invite', email: f.get('email'), sites: f.getAll('sites'),
+      ...membership(role) });
   }
   const options = model.sites.map((s) => (
     <option key={s.id} value={s.id}>
@@ -155,36 +193,21 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
     <section className="staff-page">
       <div className="page-heading">
         <div>
-          <h1>Staff and access</h1>
-          <p>Manage staff invitations, approvals and clinic access.</p>
+          <h1>Team & access</h1>
+          <p>{model.members.length} team {model.members.length === 1 ? 'member' : 'members'} · {model.sites.length} {model.sites.length === 1 ? 'site' : 'sites'} · {model.members.filter(m => m.status === 'pending').length} awaiting review</p>
         </div>
-        <button
-          className="button primary"
-          onClick={() => {
-            setTab('staff');
-            setRole('doctor');
-            setInviteOpen(true);
-            setLink('');
-          }}
-        >
-          <UserPlus size={16} />
-          Invite doctor or staff
+        <button className="button" onClick={refresh} disabled={busy}>
+          <RefreshCw size={16}/> Refresh
         </button>
       </div>
       <nav aria-label="Administration" className="staff-tabs">
-        {Object.entries(labels).map(([k, v]) => (
-          <button
-            key={k}
-            aria-pressed={tab === k}
-            onClick={() => {
-              setTab(k as keyof typeof labels);
-              setError('');
-              setNote('');
-            }}
-          >
-            {v}
-          </button>
-        ))}
+        {(Object.keys(labels) as Tab[]).map(k => {
+          const Icon = icons[k];
+          return <button key={k} aria-pressed={tab === k} disabled={busy}
+            onClick={() => { if (k !== tab) setTab(k); }}>
+            <Icon size={16}/>{labels[k]}
+          </button>;
+        })}
       </nav>
       {error && (
         <p role="alert" className="notice">
@@ -199,25 +222,56 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
       <fieldset disabled={busy} className="admin-content">
         {tab === 'staff' && (
           <>
+            <section className="surface staff-card access-requests">
+              <h2>Access requests <span>{requests.length}</span></h2>
+              {!requests.length && <p>New team members can sign in and request access. There are no requests waiting for review.</p>}
+              {requests.map(member => {
+                const review = { action: 'reviewRequest', uid: member.uid, revision: member.revision };
+                return <form className="staff-row request-row" key={member.uid + '-' + member.revision}
+                  onSubmit={async e => {
+                    e.preventDefault();
+                    await save({ ...review, decision: 'approve', ...data(e.currentTarget) });
+                  }}>
+                  <div><strong>{member.name}</strong><p>{member.email}</p>
+                    <span className="status-pill recorded">{staffTitles[staffTitle(member)]}</span>
+                  </div>
+                  {model.sites.length ? <label className="field">Clinic or camp
+                    <select name="site" required defaultValue={member.sites[0] || (model.sites.length === 1 ? model.sites[0].id : '')}>
+                      <option value="" disabled>Choose a site</option>{options}
+                    </select>
+                  </label> : <label className="field">First clinic or camp
+                    <input name="siteName" maxLength={120} required placeholder="Site name"/>
+                  </label>}
+                  <div className="form-actions">
+                    <button type="button" className="button" onClick={() => save({ ...review, decision: 'decline' })}>Decline</button>
+                    <button className="button primary">Approve</button>
+                  </div>
+                </form>;
+              })}
+            </section>
             {inviteOpen && (
-              <form className="surface staff-card staff-fields" onSubmit={invite}>
-                <h2>New staff invitation</h2>
-                <label className="field">
-                  Work email
-                  <input required type="email" name="email" autoComplete="off" />
-                </label>
-                <RoleSelect value={role} change={setRole} />
+              <form className="surface staff-card staff-fields invite-form" onSubmit={invite}>
+                <h2>Detailed invitation</h2>
+                <div className="invite-fields">
+                  <RoleSelect value={role} change={setRole} />
+                  <label className="field">Work email
+                    <input required type="email" name="email" autoComplete="off" maxLength={254} />
+                  </label>
+                </div>
                 <Sites sites={model.sites} />
                 {!model.sites.length && role !== 'super_admin' && (
                   <button type="button" className="text-button" onClick={() => setTab('sites')}>
-                    Add a clinic or camp first
+                    Register a site first
                   </button>
                 )}
+                <p className="muted">{role === 'super_admin' ? 'Administrators manage all staff, sites and access.'
+                  : role === 'device_operator' ? 'Centre users can manage patient intake and images at assigned sites.'
+                  : 'Doctors and clinical experts can review patient records after administrator approval.'}</p>
                 <div className="form-actions">
-                  <button type="button" className="button" onClick={() => setInviteOpen(false)}>
-                    Cancel
+                  <button type="button" className="button" onClick={() => setInviteOpen(false)}>Cancel</button>
+                  <button className="button primary" disabled={!model.sites.length && role !== 'super_admin'}>
+                    {busy ? 'Creating…' : 'Create invite link'}
                   </button>
-                  <button className="button primary">Create invitation</button>
                 </div>
               </form>
             )}
@@ -248,13 +302,13 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               </div>
             )}
             <div className="surface staff-card">
-              <h2>Staff profiles</h2>
-              {model.members.map((m) => (
+              <h2>Team members</h2>
+              {model.members.filter(m => !requests.includes(m)).sort((a,b) => Number(b.status === 'pending') - Number(a.status === 'pending')).map((m) => (
                 <details className="staff-row" key={m.uid + '-' + m.revision}>
                   <summary>
-                    <strong>{m.name}</strong>
+                    <strong>{m.name}</strong> <small>{m.email}</small>{' '}
                     <span>
-                      {roleNames[m.role]} · {m.status}
+                      {staffTitles[staffTitle(m)]} · {{active: 'Active', pending: 'Awaiting approval', disabled: 'Disabled'}[m.status]}
                     </span>
                   </summary>
                   {m.uid === actor ? (
@@ -266,14 +320,20 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               ))}
             </div>
             <div className="surface staff-card">
-              <h2>Open invitations</h2>
+              <div className="section-heading">
+                <h2>Invitations</h2>
+                {!inviteOpen && <button className="text-button" onClick={() => {
+                  setRole('doctor'); setError(''); setNote(''); setInviteOpen(true); setLink('');
+                  requestAnimationFrame(() => document.querySelector('.invite-form')?.scrollIntoView({ block: 'center' }));
+                }}><UserPlus size={16}/>Detailed invitation</button>}
+              </div>
               {!model.invitations.length && <p>No open invitations.</p>}
               {model.invitations.map((i) => (
                 <div className="staff-row row-actions" key={i.email}>
                   <div>
                     <strong>{i.email}</strong>
                     <p>
-                      {roleNames[i.role as Role]} · Expires {stamp(i.expires)}
+                      {staffTitles[staffTitle(i)]} · Expires {dateLabel(i.expires)}
                     </p>
                   </div>
                   <button
@@ -333,19 +393,19 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               </label>
               <label className="field">
                 Clinic or camp
-                <select required name="site">
+                <select required name="site" value={site} onChange={e => setSite(e.target.value)}>
                   {options}
                 </select>
               </label>
               <label className="field">
-                Assigned operator
-                <select name="assigned">
+                Assigned centre user
+                <select key={site} name="assigned">
                   <option value="">Unassigned</option>
                   {model.members
-                    .filter((m) => m.role === 'device_operator' && m.status === 'active')
+                    .filter((m) => m.role === 'device_operator' && m.status === 'active' && m.sites.includes(site))
                     .map((m) => (
                       <option key={m.uid} value={m.uid}>
-                        {m.name}
+                        {m.name} · {m.email}
                       </option>
                     ))}
                 </select>
@@ -375,6 +435,7 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                   await save({
                     ...v,
                     action: 'grant',
+                    doctor: v.doctor === 'group' ? '' : v.doctor.slice('staff:'.length),
                     sections: new FormData(f).getAll('sections'),
                     visits: v.visits
                       .split(/[,\n]/)
@@ -388,31 +449,28 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                   f.reset();
               }}
             >
-              <h2>Authorize patient access</h2>
-              <p>
-                An active doctor already opens every registered patient. A grant narrows this
-                patient record to the selected sections and visits, records the consent reference
-                and controls full-history PDF export.
-              </p>
+              <h2>Patient permissions</h2>
+              <p>Approved clinicians can review registered patients. A grant sets the sections and visits they can see for one patient. PDF downloads require authorization for the complete record.</p>
               <label className="field">
                 Patient ID
-                <input name="patient" required />
+                <input name="patient" required defaultValue={query.get("patient") ?? ""} />
               </label>
               <label className="field">
                 Authorized clinic or camp
-                <select name="site" required>
+                <select name="site" required value={site} onChange={e => setSite(e.target.value)}>
                   {options}
                 </select>
               </label>
               <label className="field">
-                Eligible doctor
-                <select name="doctor">
-                  <option value="">Approved doctors at this site</option>
+                Clinician or group
+                <select key={site} name="doctor" required defaultValue="">
+                  <option value="" disabled>Choose a clinician or group</option>
+                  <option value="group">All approved clinicians at this site</option>
                   {model.members
-                    .filter((m) => m.role === 'doctor' && m.status === 'active')
+                    .filter((m) => m.role === 'doctor' && m.status === 'active' && m.sites.includes(site))
                     .map((m) => (
-                      <option key={m.uid} value={m.uid}>
-                        {m.name}
+                      <option key={m.uid} value={'staff:' + m.uid}>
+                        {m.name} · {m.email}
                       </option>
                     ))}
                 </select>
@@ -421,7 +479,7 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                 <legend>Authorized information (all selected by default)</legend>
                 {sections.map((s) => (
                   <label key={s}>
-                    <input type="checkbox" name="sections" value={s} defaultChecked /> {s}
+                    <input type="checkbox" name="sections" value={s} defaultChecked /> {sectionNames[s]}
                   </label>
                 ))}
               </fieldset>
@@ -459,7 +517,7 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                       {g.sections.length === sections.length && g.allVisits
                         ? 'Whole history'
                         : 'Limited sections or visits'}{' '}
-                      · {g.revoked ? 'Revoked' : 'Expires ' + stamp(g.expires)}
+                      · {g.revoked ? 'Revoked' : 'Expires ' + dateLabel(g.expires)}
                     </p>
                   </div>
                   {!g.revoked && (
@@ -474,12 +532,12 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
         )}
         {tab === 'audit' && (
           <div className="surface staff-card">
-            <h2>Recent audit activity</h2>
+            <h2>Recent activity</h2>
             {model.events.map((e) => (
               <div key={e.id} className="staff-row">
-                <strong>{e.action}</strong> · {e.outcome}
+                <strong>{e.action.replace(/[._]/g, ' ')}</strong> · {e.outcome}
                 <p>
-                  {stamp(e.at)} · Actor {e.actor} · {e.subject}
+                  {dateLabel(e.at)} · Actor {e.actor} · {e.subject}
                 </p>
               </div>
             ))}

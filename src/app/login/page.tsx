@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { RestoreStaff } from '@/components/workspace-provider';
 import { StaffLogin } from '@/components/staff-login';
 import { PublicSite } from '@/components/public-site';
 import Link from 'next/link';
@@ -18,14 +19,14 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       <div className="login-wrap">
         {staffSignInAvailable() ? (
           <Suspense fallback={<p>Opening staff sign-in…</p>}>
+            <RestoreStaff destination={privateDestination(query.next)} />
             <StaffLogin tenantId={process.env.STAFF_AUTH_TENANT_ID || null} />
           </Suspense>
         ) : (
           <section className="public-form surface">
             <h1>{portalNames[portal]}</h1>
             <p>
-              Staff onboarding is awaiting configuration. Your clinic administrator will provide an
-              invitation when it opens.
+              Staff onboarding is awaiting configuration. Contact your clinic administrator for access.
             </p>
             <Link href="/demo" className="button">
               Explore the fictional demo

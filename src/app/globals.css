@@ -1,16 +1,16 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
 
 :root {
   color-scheme: light;
   --bg: var(--subtle);
   --panel: #fff;
   --charcoal: #1e2225;
-  --ink: #1e2225;
+  --ink: #17292d;
   --muted: #526468;
   --teal: #006d67;
   --accent: #05b4a9;
   --tint: #e1f5f2;
-  --subtle: #f4f8f8;
+  --subtle: #f3f7f7;
   --border: #d5e1e0;
   --surface-shadow: 0 1px 2px #181c1e09, 0 8px 26px -18px #181c1e35;
 }
@@ -79,9 +79,12 @@ small { font-size: 12px }
 .directory-filters { flex-wrap: wrap; padding: 0 22px 15px; gap: 12px 18px; color: var(--muted); font-size: 12px }
 .directory-filters label { display: flex; align-items: center; gap: 6px }
 .directory-filters select { color: var(--ink); padding: 4px 6px; font-weight: 600; background: var(--subtle); border-radius: 4px }
-.list-heading,.patient-row { display: grid; grid-template-columns: minmax(150px,1.25fr) minmax(85px,.65fr) minmax(110px,1fr) minmax(90px,.6fr) 16px; gap: 15px; align-items: center; padding: 12px 22px }
+.list-heading,.patient-row { display: grid; grid-template-columns: var(--columns); gap: 14px; align-items: center; padding: 12px 0 12px 22px }
+.directory,.recent { --columns: minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1.1fr) minmax(104px,.75fr) }
+.directory .list-heading { grid-template-columns: var(--columns) 112px }
+.list-heading span:last-child { text-align: right; margin-right: 22px }
 .list-heading { background: var(--subtle); font-weight: 650; color: var(--muted); font-size: 11px; border-block: 1px solid var(--border) }
-.patient-row { border-bottom: 1px solid var(--border); padding-block: 16px }
+.patient-row { padding-block: 15px }
 .patient-row:hover,.patient-tile:hover { background: var(--subtle) }
 .identity { display: flex; align-items: center; gap: 11px; min-width: 0 }
 .identity div,.profile-top>div { min-width: 0 }
@@ -96,7 +99,7 @@ small { font-size: 12px }
 .directory-count { padding: 12px 22px; color: var(--muted); font-size: 12px }
 .directory-count svg { display: none }
 .patient-grid { padding: 6px 22px 15px; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)); gap: 12px }
-.patient-tile { display: flex; flex-direction: column; gap: 11px; padding: 16px; border: 1px solid var(--border); border-radius: 10px }
+.patient-tile { display: flex; flex: 1; flex-direction: column; gap: 11px; padding: 16px; border-radius: 13px }
 .patient-tile .row-arrow { display: none }
 .profile { border-top: 4px solid var(--teal); overflow: hidden }
 .profile-top,.facts,.latest,.visit { padding: clamp(17px,2vw,29px) }
@@ -198,7 +201,8 @@ small { font-size: 12px }
 @media (max-width: 1050px) {
   .sidebar { width: 190px; padding-inline: 10px }
   .workspace { margin-left: 190px }
-  .list-heading,.patient-row { grid-template-columns: minmax(145px,1.2fr) minmax(74px,.6fr) minmax(100px,1fr) 85px 15px; gap: 8px }
+  .list-heading,.patient-row { padding-left: 14px; gap: 10px }
+  .directory .list-heading { grid-template-columns: var(--columns) 116px }
 }
 @media (max-width: 800px) {
   :root { --mobile-bar-height: 54px; scroll-padding-top: var(--mobile-bar-height) }
@@ -206,7 +210,7 @@ small { font-size: 12px }
   .mobile-portal { display: inline-flex; align-items: center; gap: 7px; font-weight: 700 }
   .sidebar { visibility: hidden; top: var(--mobile-bar-height); width: min(260px,85vw); padding: 20px 15px; gap: 24px }
   .sidebar.open { visibility: visible }
-  .sidebar-status { display: none }
+  .sidebar-status { display: block }
   .scrim { display: block; position: fixed; inset: var(--mobile-bar-height) 0 0; z-index: 9; background: #181c1e66 }
   .workspace { margin: 0 }
 }
@@ -216,10 +220,10 @@ small { font-size: 12px }
   .searchbox { flex: 1 1 100% }
   .directory-filters { gap: 6px 10px }
   .directory-filters>svg { display: none }
-  .patient-row { grid-template-columns: 1fr auto; gap: 6px 12px; padding: 13px }
+  .patient-row { grid-template-columns: minmax(0,1fr); gap: 6px; padding: 13px }
   .list-heading,.patient-row .row-time,.patient-row .row-arrow { display: none }
-  .patient-row .status-pill { grid-column: 2; grid-row: 1 }
-  .patient-row .row-meta { grid-column: 1/-1; padding-left: 53px }
+  .patient-row .status-pill { margin-left: 53px }
+  .patient-row .row-meta { padding-left: 53px }
   .profile-avatar,.portrait { width: 47px; height: 47px; font-size: 17px }
   .profile-top { gap: 10px }
   .export-control { margin: 5px 0 0; width: 100% }
@@ -252,13 +256,15 @@ small { font-size: 12px }
 .public-header nav a,.public-footer a { text-underline-offset: 5px; }
 .public-header nav a { padding-block: 7px; }
 .public-header nav [aria-current="page"],.public-footer [aria-current="page"] { color: var(--teal); text-decoration: underline; text-decoration-thickness: 2px; }
-.public-hero {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:clamp(30px,6vw,96px);padding-block:clamp(60px,8vw,132px)}
+.public-hero {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:clamp(30px,6vw,96px);padding-block:clamp(48px,6vw,92px)}
 .product-name { color: var(--teal); font-size: 13px; font-weight: 750; letter-spacing: .025em; margin-bottom: 12px; }
-.public-hero h1 {font-size:clamp(44px,5.4vw,82px);line-height:1.02;letter-spacing:-.065em;max-width:12ch}
+.public-hero h1 {font-size:clamp(36px,4.55vw,68px);line-height:1.08;letter-spacing:-.06em}
+.public-hero h1 span { color: var(--teal) }
 .public-hero p,.public-article p {font-size:clamp(16px,1.6vw,20px);color:var(--muted);line-height:1.6}
 .public-hero p {max-width:48ch;margin:22px 0 28px}
 .hero-actions {flex-wrap:wrap;gap:16px}.hero-actions .button,.public-header .button {min-height:44px}
-.station-preview {padding:clamp(21px,3.6vw,54px);background:var(--tint);border-radius:22px}
+.station-preview {padding:clamp(20px,3.2vw,48px);padding-bottom:22px;background:radial-gradient(#00796c21 .85px,transparent 1px) 0 0 / 15px 15px,linear-gradient(135deg,#eef9f7,#cbede8);border:1px solid #cee8e4;border-radius:26px}
+.station-preview figcaption { display:flex; align-items:center; justify-content:center; gap:8px; font-weight:650 }
 .station-preview>div {padding:8px;background:var(--charcoal);border-radius:12px;box-shadow:0 12px 27px #181c1e21}
 .station-preview img {width:100%;height:auto;display:block;border-radius:6px}
 .station-preview figcaption {font-size:12px;color:var(--muted);margin-top:20px}
@@ -278,7 +284,10 @@ small { font-size: 12px }
 .portal-directory a:hover { background: var(--tint); }
 .portal-directory strong { color: var(--teal); font-size: 16px; }
 .portal-directory small { grid-column: 1; color: var(--muted); }
-.portal-directory svg { grid-column: 2; grid-row: 1 / span 2; color: var(--teal); }
+.portal-directory svg { color: var(--teal); }
+.portal-directory svg:last-child { grid-column: 2; grid-row: 1 }
+.portal-directory svg:first-child { margin-bottom: 9px }
+.portal-directory strong { color: var(--ink) }
 .sample-visits { width: min(1220px,calc(100% - 80px)); margin-inline: auto; padding-block: 42px 64px; border-top: 1px solid var(--border); }
 .sample-visits h2 { margin-bottom: 20px; font-size: clamp(22px,2.5vw,32px); }
 .sample-visits > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -339,10 +348,9 @@ small { font-size: 12px }
 .login-site .field { margin: 0; }
 .login-site .staff-fields > .button, .login-site .invitation-form .button { width: 100%; min-height: 42px; }
 .login-site .form-actions { margin-top: 9px; justify-content: space-between; }
-.login-admin { margin: 8px auto 0; color: var(--muted); }
 .login-roles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   margin-bottom: 20px;
@@ -390,7 +398,6 @@ small { font-size: 12px }
   .login-roles { margin-bottom: 12px; }
   .login-site .public-form form { margin-top: 10px; }
   .login-site .staff-fields { gap: 7px; }
-  .login-admin { margin-top: 3px; }
 }
 @media (max-height: 600px) and (max-width: 619px) {
   .login-wrap { padding: 4px 10px; }
@@ -416,7 +423,6 @@ small { font-size: 12px }
   .login-credentials > .muted { grid-area: 3 / 1; align-self: start; }
   .login-site .login-credentials > form { grid-area: 1 / 2 / span 5; margin: 0; }
   .login-credentials .form-actions { grid-area: 5 / 1; column-gap: 8px; }
-  .login-credentials .login-admin { grid-area: 4 / 1; justify-self: start; margin: 0; }
   .login-credentials > [role="alert"], .login-credentials > [role="status"] { grid-column: 1 / -1; }
 }
 @media (max-height: 530px) {
@@ -448,10 +454,18 @@ small { font-size: 12px }
 }
 
 /* Directory edit action, skeleton loading and patient dialogs */
-.patient-row-wrap,.patient-tile-wrap { position: relative }
-.row-edit { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--muted); border: 1px solid transparent }
-.row-edit:hover { color: var(--teal); background: var(--tint); border-color: var(--border) }
-.patient-tile-wrap .row-edit { top: 10px; right: 10px; transform: none }
+.patient-row-wrap { display: grid; grid-template-columns: minmax(0,1fr) 126px; align-items: center; border-bottom: 1px solid var(--border) }
+.patient-row-wrap:hover,.patient-tile-wrap:hover { background: #f6fbfa }
+.directory-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; padding-right: 20px }
+.row-edit { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 7px; color: var(--muted) }
+.row-edit:hover { color: var(--teal); background: var(--tint) }
+.export-control.compact { margin: 0; width: auto; max-width: 100% }
+.compact .button { min-height: 34px; font-size: 12px; color: var(--teal); padding: 6px 10px; gap: 5px }
+.export-control small { overflow-wrap: anywhere; font-size: 11px }
+.export-control small a { display: block; color: var(--teal); text-decoration: underline }
+.patient-tile-wrap { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 13px }
+.patient-tile-wrap .directory-actions { justify-content: space-between; border-top: 1px solid var(--border); padding: 9px 14px }
+.patient-tile-wrap .export-control { margin-left: auto }
 .skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--subtle) 25%, #e6eeee 37%, var(--subtle) 63%); background-size: 400% 100%; animation: skeleton-shimmer 1.3s ease infinite }
 .skeleton-row .identity { width: 100% }
 .skeleton-row .identity div { flex: 1 }
@@ -461,7 +475,6 @@ small { font-size: 12px }
 .skeleton-pill { height: 22px; width: 76px; border-radius: 20px }
 @keyframes skeleton-shimmer { 0% { background-position: 100% 0 } 100% { background-position: 0 0 } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none } }
-@media (max-width: 640px) { .row-edit { top: auto; bottom: 8px; right: 10px; transform: none } }
 .button.danger { color: #a33b2a; border-color: #e3bcb2; background: #fff }
 .button.danger:hover:not(:disabled) { background: #fff1ed; border-color: #c98a79 }
 .button.danger:disabled { opacity: .55 }
@@ -472,3 +485,141 @@ small { font-size: 12px }
 .modal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .modal-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0 }
 .modal-card code { background: var(--subtle); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere }
+
+/* Staff workspace and the patient record share a single navigation hierarchy. */
+.sidebar { background: linear-gradient(168deg,#192d30,#162125 76%); gap: 34px }
+.sidebar .brand { letter-spacing: -.04em; font-size: 18px }
+.sidebar-status { align-self: stretch; padding-top: 18px; border-top: 1px solid #ffffff21; overflow-wrap: anywhere }
+.sidebar-status small strong { display: block; font-size: 14px; margin-bottom: 3px }
+.sidebar-status .nav-item { margin-bottom: 0 }
+.nav-item,.nav-return { font-size: 13px; gap: 10px; min-height: 44px }
+.nav-item.active { background: #204446 }
+.nav-item.active svg { color: #72dfd4 }
+.preview-notice { background: #e0f1f0; color: #195f5c; font-weight: 650; padding: 8px 15px }
+.page h1 { font-size: clamp(27px,2.6vw,36px); letter-spacing: -.04em }
+.page-heading p { margin-top: 6px }
+.directory-total { color: var(--teal); font-weight: 700; font-size: 13px }
+.directory-tools { gap: 10px }
+.searchbox:focus-within { background: white; outline: 2px solid var(--teal) }
+.searchbox input:focus-visible { outline: 0 }
+.directory .searchbox { background: #f8fbfb }
+.directory-tools .icon-button, .view-switch { min-height: 40px }
+.patient-row-wrap .identity small,.patient-tile .identity small { font-family: ui-monospace,Consolas,monospace; margin-top: 3px }
+.patient-row .avatar,.patient-tile .avatar { border-radius: 50% }
+.patient-row-wrap:nth-child(3n+2) .avatar,.patient-tile-wrap:nth-child(3n+2) .avatar { color: #405978; background: #e8eff8 }
+.patient-row-wrap:nth-child(3n) .avatar,.patient-tile-wrap:nth-child(3n) .avatar { color: #654b39; background: #f7efe5 }
+.directory-count { padding-block: 14px }
+.profile { border-top: 1px solid var(--border); background: linear-gradient(110deg,#f6fffd,white 58%) }
+.profile-avatar { color: white; background: var(--teal); border-radius: 50% }
+.profile-top .record-actions { flex-wrap: wrap; gap: 7px }
+.record-actions + .export-control { margin-left: 0 }
+.record-tabs { display: none }
+.facts { grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); gap: 24px }
+.facts dt { margin-bottom: 4px }
+.record-section>h2,.section-heading>h2 { font-size: 20px }
+.visit { scroll-margin-top: 16px; overflow-wrap: anywhere }
+.visit:target { border-color: #66b9af; box-shadow: 0 0 0 3px #0aa59819 }
+.visit-header h3 { font-size: 17px }
+.visit .section-heading { margin-bottom: 0; align-items: flex-start }
+.visit-section h4 { font-size: 14px }
+.conversation { background: #f5fafa; border-radius: 12px; border: 1px solid #dcebea; padding: 14px 18px }
+.conversation .transcript:first-child { border: 0; padding-top: 0 }
+.conversation .transcript:last-child { padding-bottom: 0 }
+.conversation summary { font-size: 12px; color: var(--teal); font-weight: 650; padding: 4px 0 }
+.conversation .metadata,.care-entry small,.capture small,.conversation .entry-heading time { font-size: 12px }
+.conversation p { white-space: pre-wrap }
+.conversation .source-details { margin-top: 10px }
+.speech-line { border-bottom: 0; border-top: 1px solid var(--border); padding: 12px 0; align-items: baseline }
+.speech-line p { margin: 0; line-height: 1.75; font-size: 15px }
+.speech-line strong { font-size: 13px }
+.speech-line small { font-variant-numeric: tabular-nums }
+.transcript-search { background: white; margin-bottom: 16px }
+.staff-page,.staff-card,.staff-fields { grid-template-columns: minmax(0,1fr); min-width: 0; overflow-wrap: anywhere }
+.staff-page .page-heading { margin-bottom: 4px }
+.staff-fields .field,.staff-card>.field { margin-top: 0; min-width: 0; font-size: 13px }
+.staff-card h2 { font-size: 19px }
+.staff-fields select,.field input { text-overflow: ellipsis }
+.staff-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); overflow: visible }
+.staff-tabs button { display:flex; align-items:center; justify-content:center; gap:7px; padding: 12px 14px; border-radius: 8px 8px 0 0; font-weight: 650; font-size: 13px }
+.staff-row summary small { margin-left: 10px; color: var(--muted) }
+.invite-fields,.overview-links { display: grid; gap: 16px; grid-template-columns: repeat(2,minmax(0,1fr)) }
+.request-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.9fr) auto; align-items: center; gap: 20px }
+.request-row .field { margin: 0; min-width: 0; font-size: 13px }
+.request-row .status-pill { margin-top: 6px }
+.access-requests h2 span { background: var(--tint); color: var(--teal); padding: 2px 8px; border-radius: 12px; font-size: 14px }
+.request-status svg { color: var(--teal) }
+.login-help { font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px }
+.login-help button { display: inline-flex; font-size: inherit }
+.portal-directory>p { margin-top: 6px; color: var(--muted) }
+.portrait-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; background: var(--subtle); padding: 14px; border-radius: 12px }
+.portrait-picker img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover }
+.portrait-picker .field { flex: 1 1 170px }
+.portrait-picker small { color: var(--muted); font-weight: 500 }
+.portrait-picker input::file-selector-button { color: var(--teal); font-weight: 700; cursor: pointer; margin-right: 9px }
+.past-photos { margin-top: 20px }
+.past-photos .image-grid { padding-top: 16px }
+@media(max-width: 990px) {
+  .request-row { grid-template-columns: minmax(0,1fr); gap: 10px }
+  .request-row .form-actions { justify-content: flex-start }
+}
+.staff-page input[type=checkbox] { accent-color: var(--teal); width: 16px; height: 16px; flex: none }
+.overview-links { grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)) }
+.overview-links a { padding: 22px }
+.overview-links a:hover { border-color: #72b5b0 }
+.overview-links svg { display: inline-block; color: var(--teal) }
+.overview-links svg+svg { float:right }
+.overview-links h2 { margin: 16px 0 5px; font-size: 18px }
+.overview-links p,.recent time { font-size: 13px; color: var(--muted) }
+.recent { gap: 0 }
+.recent time { margin-left: auto }
+.recent .staff-row:hover { color: var(--teal) }
+.login-site,.login-site main { background: #f4f9f8 }
+.login-site .public-form { box-shadow: 0 10px 40px -15px #0649442e }
+.login-site .login-roles button { font-size: 13px; gap: 5px }
+.public-header .button { white-space: nowrap }
+@media (max-width: 1050px) {
+  .sidebar .brand { font-size: 16px; padding: 0; gap: 6px }
+  .sidebar .nav-item,.sidebar .nav-return { padding-inline: 10px }
+}
+@media (max-width: 800px) {
+  .record-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; margin-top: 15px; padding: 4px; border-radius: 12px; background: white; border: 1px solid var(--border) }
+  .record-tabs a { padding: 9px 2px; display:flex; flex-direction:column; gap:5px; align-items:center; font-weight:650; font-size: 12px; text-align: center; border-radius: 9px; color: var(--muted) }
+  .record-tabs [aria-current] { color: white; background: var(--teal) }
+  .workspace-footer { flex-wrap: wrap }
+}
+@media (max-width: 670px) {
+  .patient-row-wrap { grid-template-columns: minmax(0,1fr) 90px }
+  .directory .list-heading,.patient-row .row-time { display: none }
+  .patient-row { grid-template-columns: minmax(0,1fr); gap: 5px }
+  .patient-row .status-pill { margin-left: 53px }
+  .patient-row .row-meta { padding-left: 53px }
+  .directory-actions { padding-right: 12px }
+  .directory-tools .select { flex: 1; min-width: 0; width: 0 }
+  .directory-tools .searchbox { flex: 1 1 100% }
+  .directory-filters select { padding: 7px 6px }
+  .staff-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: 0 }
+  .staff-tabs button { padding:10px 5px; border-radius: 8px; font-size: 12px }
+  .invite-fields { grid-template-columns: 1fr }
+  .staff-row summary small { display: block; margin: 3px 0 }
+  .profile-top .record-actions { width: 100%; margin: 6px 0 0 }
+  .profile-top .export-control,.profile-top .export-control button { width: 100% }
+  .profile-top .export-control small { max-width: unset }
+  .profile-top>div:first-of-type { flex: 1 }
+  .record-tabs a { font-size: 11px }
+  .facts { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px }
+  .conversation { padding: 12px }
+  .visit-header h3 { font-size: 15px }
+  .visit .section-heading { gap: 4px }
+  .public-brand { font-size: 16px; gap: 6px }
+  .public-brand img { width: 90px }
+  .public-header .button { padding: 9px 11px; min-height: 39px }
+  .public-hero h1 { font-size: clamp(31px,10.3vw,54px) }
+  .login-roles button svg { display:none }
+}
+@media (max-width: 420px) {
+  .record-tabs { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .record-tabs a { flex-direction: row; justify-content: center; min-height: 40px }
+  .public-header nav { font-size: 12px }
+  .public-header .button svg { display:none }
+  .workspace-footer span { margin-left: 0 }
+}

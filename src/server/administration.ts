@@ -57,6 +57,7 @@ export async function adminChange(actor: Staff, input: Record<string, unknown>) 
     case 'revokeInvite':
       await revokeInvitation(actor, input.email);
       break;
+    case 'reviewRequest':
     case 'membership':
       await changeStaff(actor, input);
       break;
@@ -166,7 +167,7 @@ async function addGrant(actor: Staff, input: Record<string, unknown>) {
     if (doctor) {
       const member = (await tx.get(db().collection('staff').doc(doctor))).data();
       if (member?.status !== 'active' || member.role !== 'doctor' || !member.sites.includes(site))
-        reject(400, 'invalid', 'Choose an approved doctor for this site.');
+        reject(400, 'invalid', 'Choose an approved clinician for this site.');
     }
     const refs = visits.map((v) => scope.collection('visits').doc(v));
     const prior = refs.length ? await tx.getAll(...refs) : [];

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { bucket, db } from './firebase.ts';
 import { audit, logAccess } from './staff.ts';
+import { portraitSite } from './clinical.ts';
 import { key, field, reject, type Staff } from '../lib/staff.ts';
 import {
   createPatientProfile,
@@ -157,11 +158,14 @@ export async function saveIntake(staff: Staff, input: Record<string, unknown>) {
 }
 export async function attach(staff: Staff, form: FormData) {
   const patient = key(form.get('patient')),
-    site = permitted(staff, form.get('site')),
     kind = form.get('kind');
+  const clinical = staff.role !== 'device_operator';
+  if (clinical && (kind !== 'portrait' || form.get('consent') !== 'confirmed'))
+    reject(400, 'invalid', 'Confirm permission to add a profile photo.');
+  const site = clinical ? await portraitSite(staff, patient) : permitted(staff, form.get('site'));
   const sid = form.get('session') ? key(form.get('session')) : '',
     caption = field(form.get('caption'), 'caption', 200, true);
-  const reference = field(form.get('reference'), 'media authorization reference', 160),
+  const reference = clinical ? 'Portrait consent confirmed by staff' : field(form.get('reference'), 'media authorization reference', 160),
     captured = field(form.get('captured'), 'capture time', 40, true);
   if (captured && !Number.isFinite(Date.parse(captured)))
     reject(400, 'invalid', 'Invalid capture time.');
@@ -186,7 +190,7 @@ export async function attach(staff: Staff, form: FormData) {
   if (
     !p.exists ||
     p.get('image_uploads_closed') ||
-    !scope.get('sites')?.includes(site) ||
+    (!clinical && !scope.get('sites')?.includes(site)) ||
     (sid && visit?.get('site') !== site)
   )
     reject(404, 'missing', 'The patient or visit is unavailable at this site.');
@@ -246,7 +250,7 @@ export async function attach(staff: Staff, form: FormData) {
     object = bucket().file('patients/' + patient + '/images/' + id);
   const metadata = {
     kind: String(kind),
-    site_id: site,
+    ...(site ? { site_id: site } : {}),
     session_id: sid,
     caption,
     captured_at: captured,

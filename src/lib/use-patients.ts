@@ -81,7 +81,7 @@ const sampleDirectory = previewPatients.map((patient) => ({
 export function useDirectory() {
   return useAuthorized<DirectoryRow[]>('/api/staff/patients', sampleDirectory, true);
 }
-export function useRecord(id: string) {
+export function previewReport(id: string): RecordView | null {
   const p = previewPatients.find((p) => p.id === id);
   const sample = p
     ? {
@@ -100,5 +100,9 @@ export function useRecord(id: string) {
         canExport: true,
       }
     : null;
-  return useAuthorized<RecordView>('/api/staff/patients/' + encodeURIComponent(id), sample);
+  return sample;
+}
+export function useRecord(id: string) {
+  const { preview } = useWorkspace();
+  return useAuthorized<RecordView>('/api/staff/patients/' + encodeURIComponent(id), preview ? previewReport(id) : null);
 }

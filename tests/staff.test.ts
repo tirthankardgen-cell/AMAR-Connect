@@ -4,6 +4,10 @@ import { hostedStaffReady } from '../src/server/hosted-staff.mjs';
 import {
   accessMode,
   doctorProfile,
+  requestRole,
+  needsPhone,
+  staffTitle,
+  membership,
   eligible,
   privateDestination,
   portalNames,
@@ -67,6 +71,26 @@ const grant: Grant = {
 test('doctor profile has distinct, bounded professional fields', () => {
   assert.throws(() => doctorProfile({ name: 'Clinician' }, 'doctor'));
   assert.equal(doctorProfile(staff, 'doctor').registration, 'REG');
+});
+test('a self-request cannot select administration or change the detailed sign-in policy', () => {
+  assert.throws(() => requestRole('super_admin'));
+  assert.throws(() => requestRole('unrecognized'));
+  assert.equal(requestRole('clinical_expert').role, 'doctor');
+  assert.equal(needsPhone('doctor', true), false);
+  assert.equal(needsPhone('doctor'), true);
+  assert.equal(needsPhone('super_admin', true), true);
+  assert.equal(doctorProfile({name:'Applicant'}, 'doctor', true).registration, '');
+});
+test('clinical experts share the clinical approval gate and centre users retain intake scope', () => {
+  const expert = { ...staff, ...membership('clinical_expert') };
+  assert.equal(expert.role, 'doctor');
+  assert.equal(staffTitle(expert), 'clinical_expert');
+  assert.equal(staffTitle(staff), 'doctor');
+  assert.equal(accessMode({ ...expert, status: 'pending' }, []), 'denied');
+  assert.equal(accessMode(expert, [grant]), 'granted');
+  const operator = { ...expert, ...membership('device_operator') };
+  assert.equal(accessMode(operator, []), 'denied');
+  assert.equal(staffTitle(operator), 'device_operator');
 });
 test('site and personal grants require current membership, time and consent', () => {
   assert.ok(eligible(grant, staff, 199));

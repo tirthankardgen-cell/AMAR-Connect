@@ -9,9 +9,9 @@ export const portalNames: Record<Role, string> = {
   doctor: 'AMAR Clinical', device_operator: 'AMAR Centre', super_admin: 'AMAR Command',
 };
 export const roleNames: Record<Role, string> = {
-  super_admin: 'Super admin',
+  super_admin: 'Administrator',
   doctor: 'Doctor',
-  device_operator: 'Device operator',
+  device_operator: 'Centre user',
 };
 export function signInPortal(requested: string | null, destination: string): Role {
   if (requested === 'admin' || (!requested && destination.startsWith('/dashboard/admin'))) return 'super_admin';
@@ -21,7 +21,21 @@ export function signInPortal(requested: string | null, destination: string): Rol
 export const sections = ['profile', 'readings', 'care', 'transcripts', 'images'] as const;
 export type Section = (typeof sections)[number];
 export type DoctorProfile = { name: string; specialty: string; registration: string; council: string };
+// An expert is a clinical job title. Authorization still uses the existing doctor role.
+export type StaffTitle = Role | 'clinical_expert';
+export const staffTitles: Record<StaffTitle, string> = {
+  doctor: roleNames.doctor, clinical_expert: 'Clinical expert',
+  device_operator: roleNames.device_operator, super_admin: roleNames.super_admin,
+};
+export function staffTitle(member: { role: Role; expert?: boolean }): StaffTitle {
+  return member.role === 'doctor' && member.expert ? 'clinical_expert' : member.role;
+}
+export function membership(title: StaffTitle) {
+  return { role: title === 'clinical_expert' ? 'doctor' as const : title, expert: title === 'clinical_expert' };
+}
 export type Staff = DoctorProfile & {
+  expert?: boolean;
+  byRequest?: boolean;
   uid: string;
   email: string;
   role: Role;
@@ -88,9 +102,9 @@ export function emailAddress(raw: unknown): string {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject(400, 'invalid', 'Enter a valid work email.');
   return email;
 }
-export function doctorProfile(raw: Record<string, unknown>, role: Role): DoctorProfile {
+export function doctorProfile(raw: Record<string, unknown>, role: Role, byRequest = false): DoctorProfile {
   const name = field(raw.name, 'full name', 80);
-  return role === 'doctor'
+  return role === 'doctor' && !byRequest
     ? {
         name,
         specialty: field(raw.specialty, 'specialty'),
@@ -98,6 +112,14 @@ export function doctorProfile(raw: Record<string, unknown>, role: Role): DoctorP
         council: field(raw.council, 'registration authority'),
       }
     : { name, specialty: '', registration: '', council: '' };
+}
+export function requestRole(value: unknown) {
+  if (value !== 'doctor' && value !== 'clinical_expert' && value !== 'device_operator')
+    reject(400, 'invalid', 'Choose a clinical or centre role.');
+  return membership(value);
+}
+export function needsPhone(role: Role, byRequest = false) {
+  return role === 'super_admin' || (role === 'doctor' && !byRequest);
 }
 export function privateDestination(raw: unknown): string {
   if (typeof raw !== 'string' || /[\\\r\n]/.test(raw)) return '/dashboard';

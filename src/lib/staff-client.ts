@@ -1,10 +1,62 @@
+const sessionUrl = '/api/staff/session';
+// This hint contains no identity or token. Firebase owns persistence and token refresh.
+const remembered = 'amar.staff.signed-in';
+export async function rememberStaff() {
+  await (await import('./staff-auth')).rememberLogin();
+  localStorage.setItem(remembered, 'yes');
+}
+function serialized<T>(action: () => Promise<T>) {
+  return navigator.locks ? navigator.locks.request('amar.staff.session', action) : action();
+}
+export async function signOutStaff() {
+  await serialized(async () => {
+    localStorage.removeItem(remembered);
+    await (await import('./staff-auth')).forgetLogin();
+    await staffRequest(sessionUrl, undefined, 'DELETE');
+    if (typeof BroadcastChannel !== 'undefined') {
+      const tabs = new BroadcastChannel('amar.staff');
+      tabs.postMessage('signed-out');
+      tabs.close();
+    }
+  });
+}
+export async function restoreStaff() {
+  if (!localStorage.getItem(remembered)) return false;
+  return serialized(async () => {
+    if (!localStorage.getItem(remembered)) return false;
+    const existing = await fetch(sessionUrl, { cache: 'no-store' });
+    if (existing.ok) return true;
+    if (existing.status === 401) {
+      const auth = await (await import('./staff-auth')).loginAuth();
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken(true);
+        const result = await fetch(sessionUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'resume', idToken }),
+        });
+        if (result.ok) return true;
+        if (result.status >= 500) throw Error('Unable to reconnect to the workspace.');
+      }
+    } else if (existing.status !== 403) throw Error('Unable to reconnect to the workspace.');
+    localStorage.removeItem(remembered);
+    await (await import('./staff-auth')).forgetLogin();
+    return false;
+  });
+}
+// A 401 is returned before a staff operation runs. Retry once after cookie renewal.
+export async function staffFetch(url: string, options: RequestInit) {
+  const response = await fetch(url, options);
+  if (response.status === 401 && (url !== sessionUrl || !options.method || options.method === 'GET')
+      && await restoreStaff()) return fetch(url, options);
+  return response;
+}
 export async function staffRequest<T>(
   url: string,
   body?: unknown,
   method = body === undefined ? 'GET' : 'POST',
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await staffFetch(url, {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
@@ -22,4 +74,30 @@ export async function staffRequest<T>(
 }
 export function friendly(error: unknown) {
   return error instanceof Error ? error.message : 'Please try again.';
+}
+
+export async function uploadPatientImage(url: string, method: 'PATCH' | 'POST', fields: FormData) {
+  const file = fields.get('file');
+  if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024)
+    throw Error('Choose an image up to 8 MiB.');
+  async function uploadPart() {
+    const response = await staffFetch(url, {
+      method,
+      body: fields,
+      cache: 'no-store',
+    });
+    if (!response.ok) throw Error((await response.json()).error || 'Upload failed.');
+  }
+  if (file.size <= 4 * 1024 * 1024) await uploadPart();
+  else {
+    // Each request fits the hosting provider's body limit. Keep the full original in Storage.
+    const half = Math.ceil(file.size / 2);
+    fields.set('size', String(file.size));
+    fields.set('part', 'first');
+    fields.set('file', file.slice(0, half, file.type), 'image-part');
+    await uploadPart();
+    fields.set('part', 'last');
+    fields.set('file', file.slice(half, file.size, file.type), 'image-part');
+    await uploadPart();
+  }
 }
