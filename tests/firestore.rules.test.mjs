@@ -497,6 +497,81 @@ test('editing a profile adds a consented portrait without creating a visit', asy
   assert.equal(replaced.report.pastPortraits.length, 1);
   assert.equal(replaced.report.visits.length, before.report.visits.length);
 });
+test('an active administrator has full PDF export, portrait and intake access without per-patient grants', async () => {
+  const gwId = id('gateway-patient'),
+    gw = db().collection('patients').doc(gwId);
+  await gw.set({
+    patient_id: gwId,
+    name: 'Gateway Fixture',
+    age: 42,
+    sex: 'Female',
+    profile_details: { photo_url: 'https://legacy.example.invalid/photo.jpg' },
+  });
+  await gw.collection('sessions').doc('s-gw').set({ patient_id: gwId, monitoring_session_id: 's-gw' });
+  await gw.collection('readings').doc('r-gw').set({
+    patient_id: gwId,
+    monitoring_session_id: 's-gw',
+    timestamp: '2026-12-20T10:00:00Z',
+    sensors: { mlx: { values: { object_c: 37 } } },
+  });
+  await gw.collection('transcripts').doc('t-gw').set({
+    patient_id: gwId,
+    monitoring_session_id: 's-gw',
+    segments: [{ text: 'Gateway speech fixture', speaker_id: 'Speaker 1' }],
+  });
+  const docView = await clinicalRecord(doctor, gwId);
+  assert.equal(docView.canExport, false);
+  await rejectCode(() => clinicalRecord(doctor, gwId, true), 'scope');
+
+  const adminView = await clinicalRecord(admin, gwId);
+  assert.equal(adminView.canExport, true);
+  assert.equal(adminView.canUploadPortrait, true);
+  const exported = await clinicalRecord(admin, gwId, true);
+  assert.equal(exported.canExport, true);
+  assert.equal(exported.report.visits.length, 1);
+
+  const multiSiteExport = await clinicalRecord(admin, first.id, true);
+  assert.equal(multiSiteExport.canExport, true);
+  assert.equal(multiSiteExport.canUploadPortrait, true);
+  assert.ok(multiSiteExport.report.visits.some((v) => v.id === 's1'));
+  assert.ok(multiSiteExport.report.visits.some((v) => v.id === 's2'));
+
+  const portrait = new FormData();
+  portrait.set('patient', first.id);
+  portrait.set('kind', 'portrait');
+  portrait.set('consent', 'confirmed');
+  portrait.set('requestId', randomUUID());
+  portrait.set('file', new File([readFileSync('public/favicon.png')], 'admin-portrait.png', { type: 'image/png' }));
+  await attach(admin, portrait, true);
+
+  const overview = await operations(admin);
+  assert.ok(overview.sites.some((s) => s.id === siteA) && overview.sites.some((s) => s.id === siteB));
+  assert.ok(overview.patients.some((p) => p.id === gwId && p.sites.includes(siteA)));
+  assert.ok(overview.devices.length >= 1);
+
+  await saveIntake(admin, {
+    action: 'edit',
+    site: siteA,
+    patient: gwId,
+    name: 'Gateway Fixture Edited',
+    age: 43,
+    sex: 'Female',
+    mobile: '',
+    original: { name: 'Gateway Fixture', age: 42, sex: 'Female', mobile: '' },
+  });
+  const prescription = new FormData();
+  prescription.set('patient', gwId);
+  prescription.set('site', siteA);
+  prescription.set('session', 's-gw');
+  prescription.set('kind', 'prescription');
+  prescription.set('reference', 'Administrative attachment');
+  prescription.set('requestId', randomUUID());
+  prescription.set('file', new File([readFileSync('public/favicon.png')], 'rx.png', { type: 'image/png' }));
+  await attach(admin, prescription);
+  const afterRx = await clinicalRecord(admin, gwId, true);
+  assert.equal(afterRx.report.patient.name, 'Gateway Fixture Edited');
+  assert.equal(afterRx.report.visits.flatMap((v) => v.images).length, 1);
+});
 test('expired or cancelled invitations and disabled doctor sessions do not grant access', async () => {
   const emailAddr = email('expired'),
     token = await issueInvite(admin.uid, { email: emailAddr, role: 'doctor', sites: [siteA] });

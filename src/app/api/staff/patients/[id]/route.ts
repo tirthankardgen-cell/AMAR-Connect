@@ -28,7 +28,7 @@ export function PATCH(req: NextRequest, { params }: Context) {
         reject(413, 'large', 'Upload the image in smaller parts.');
       const form = await req.formData();
       form.set('patient', (await params).id);
-      return json(await attach(actor, form));
+      return json(await attach(actor, form, true));
     }
     const body = await jsonBody(req);
     return json(

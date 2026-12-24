@@ -5,6 +5,7 @@ import { logAccess } from './staff.ts';
 import {
   accessMode,
   eligible,
+  fullAdmin,
   key,
   recordSite,
   reject,
@@ -188,6 +189,7 @@ export async function directory(staff: Staff, after: string) {
 }
 function editableSite(staff: Staff, grants: Grant[], ctx: Awaited<ReturnType<typeof context>>) {
   const site = ctx.siteOf(null, ctx.raw.registration_site);
+  if (fullAdmin(staff)) return site ?? ctx.sites[0] ?? '';
   if (accessMode(staff, grants) === 'full') {
     if (!site && ctx.sites.length) return null;
     return site ?? '';
@@ -277,17 +279,19 @@ export async function clinicalRecord(
   const grants = await clinicalGrants(staff, patient),
     ctx = await context(patient, grants),
     full = accessMode(staff, grants) === 'full',
+    admin = fullAdmin(staff),
     siteGrants = grants.filter((g) => ctx.sites.includes(g.site));
   if (!full && !siteGrants.length) reject(404, 'missing', 'This patient record is unavailable.');
   let complete =
-    siteGrants.length > 0 &&
-    ctx.sites.length > 0 &&
-    ctx.sites.every((site) =>
-      siteGrants.some(
-        (g) =>
-          g.site === site && g.export && g.allVisits && sections.every((s) => g.sections.includes(s)),
-      ),
-    );
+    admin ||
+    (siteGrants.length > 0 &&
+      ctx.sites.length > 0 &&
+      ctx.sites.every((site) =>
+        siteGrants.some(
+          (g) =>
+            g.site === site && g.export && g.allVisits && sections.every((s) => g.sections.includes(s)),
+        ),
+      ));
   const profile = patientFields(
     patient,
     ctx.raw,
@@ -295,7 +299,7 @@ export async function clinicalRecord(
   );
   const allowed = (d: DocumentData, sid: string | null, kind: Section) => {
     const site = ctx.siteOf(sid, d.site_id);
-    if (!visitPermission(siteGrants, site, sid, kind, true)) complete = false;
+    if (!admin && !visitPermission(siteGrants, site, sid, kind, true)) complete = false;
     return full || visitPermission(siteGrants, site, sid, kind);
   };
   const [sr, rr, tr, cr, pr, latest, files] = await Promise.all([
@@ -315,8 +319,9 @@ export async function clinicalRecord(
     const visible =
       full || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
     if (
-      !site || !visible || !siteGrants.some(g => g.site === site && g.allVisits && g.export) ||
-      (Array.isArray(d.image_references) && d.image_references.length)
+      !admin &&
+      (!site || !visible || !siteGrants.some(g => g.site === site && g.allVisits && g.export) ||
+      (Array.isArray(d.image_references) && d.image_references.length))
     )
       complete = false;
     const value = visible ? normalizeSession(patient, doc.id, { ...d, image_references: [] }) : null;
@@ -329,7 +334,7 @@ export async function clinicalRecord(
     const isNote = ['input', 'note'].includes(d.module2?.kind);
     const data = normalizeReading(patient, doc.id, d);
     if (!data) {
-      complete = false;
+      if (!admin) complete = false;
       return null;
     }
     if (full) { allowed(d, sid, 'readings'); return data; }
@@ -363,11 +368,11 @@ export async function clinicalRecord(
     const m = file.metadata.metadata ?? {},
       info = mediaInfo(patient, file.name.split('/').at(-1)!, m, file.metadata.updated);
     if (!info) {
-      complete = false;
+      if (!admin) complete = false;
       continue;
     }
     const site = ctx.siteOf(info.sessionId, m.site_id);
-    if (!visitPermission(siteGrants, site, info.sessionId, 'images', true)) complete = false;
+    if (!admin && !visitPermission(siteGrants, site, info.sessionId, 'images', true)) complete = false;
     if (full || visitPermission(siteGrants, site, info.sessionId, 'images')) media.push(info);
   }
   media.sort((a,b) => (b.kind === 'portrait' ? b.uploadedAt : b.at ?? b.uploadedAt) -
@@ -377,7 +382,7 @@ export async function clinicalRecord(
     profile.photo = portrait.url;
     profile.photoOperator = portrait.operator;
   }
-  if (ctx.raw.profile_details?.photo_url) complete = false;
+  if (!admin && ctx.raw.profile_details?.photo_url) complete = false;
   const changes = pr
     .flatMap((doc) => {
       const d = doc.data();

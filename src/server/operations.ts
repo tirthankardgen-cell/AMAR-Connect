@@ -1,16 +1,33 @@
 import { createHash } from 'node:crypto';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, type DocumentData, type Query } from 'firebase-admin/firestore';
 import { bucket, db } from './firebase.ts';
 import { audit, logAccess } from './staff.ts';
 import { portraitSite } from './clinical.ts';
-import { key, field, reject, type Staff } from '../lib/staff.ts';
+import { fullAdmin, key, field, reject, type Staff } from '../lib/staff.ts';
 import {
   createPatientProfile,
   registrationPrefix,
   validatePatientInput,
 } from '../lib/patient-profile.ts';
 import { normalizePatient } from '../lib/model.ts';
-function permitted(staff: Staff, site: unknown): string {
+async function allDocuments(query: Query<DocumentData>) {
+  const ordered = query.orderBy(FieldPath.documentId()),
+    rows: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  let page = await ordered.limit(100).get();
+  while (page.size) {
+    rows.push(...page.docs);
+    if (page.size < 100) break;
+    page = await ordered.startAfter(page.docs[page.size - 1]).limit(100).get();
+  }
+  return rows;
+}
+async function permitted(staff: Staff, site: unknown): Promise<string> {
+  if (fullAdmin(staff)) {
+    const id = key(site);
+    if (!(await db().collection('sites').doc(id).get()).exists)
+      reject(400, 'invalid', 'Choose a registered site.');
+    return id;
+  }
   if (typeof site !== 'string' || !staff.sites.includes(site))
     reject(403, 'scope', 'Choose one of your assigned sites.');
   return site;
@@ -19,7 +36,46 @@ function intakeView(id: string, raw: FirebaseFirestore.DocumentData) {
   const p = normalizePatient(id, raw);
   return { id, name: p.name, age: p.age, sex: p.sex, mobile: p.mobile || '' };
 }
+function deviceView(d: FirebaseFirestore.QueryDocumentSnapshot) {
+  const known = d.get('last_state'),
+    at = d.get('last_state_at');
+  return {
+    id: d.id,
+    name: d.get('name'),
+    site: d.get('site'),
+    state:
+      ['Saved locally', 'Accepted by gateway', 'Synced to cloud'].includes(known) && at
+        ? known
+        : 'Unknown',
+    at: typeof at === 'string' ? at : at?.toDate?.().toISOString() || null,
+  };
+}
 export async function operations(staff: Staff) {
+  if (fullAdmin(staff)) {
+    const [sites, patientDocs, scopeDocs, devices] = await Promise.all([
+      db().collection('sites').orderBy('name').get(),
+      allDocuments(db().collection('patients')),
+      allDocuments(db().collection('patient_scopes')),
+      db().collection('devices').orderBy('name').get(),
+    ]);
+    const siteList = sites.docs.map((s) => ({ id: s.id, name: s.get('name') })),
+      allSiteIds = siteList.map((s) => s.id),
+      scopes = new Map(scopeDocs.map((d) => [d.id, (d.get('sites') as string[] | undefined) ?? []]));
+    const patients = patientDocs.map((d) => {
+      const recorded = [
+        ...(scopes.get(d.id) ?? []),
+        ...(typeof d.get('registration_site') === 'string' ? [d.get('registration_site') as string] : []),
+      ].filter((s) => allSiteIds.includes(s));
+      const ordered = [...new Set([...recorded, ...allSiteIds])];
+      return { ...intakeView(d.id, d.data()), sites: ordered };
+    });
+    await logAccess(staff.uid, 'intake.list', 'all_sites');
+    return {
+      sites: siteList,
+      patients,
+      devices: devices.docs.filter((d) => !d.get('retired')).map(deviceView),
+    };
+  }
   if (!staff.sites.length) return { sites: [], patients: [], devices: [] };
   const [sites, scope, devices] = await Promise.all([
     db().getAll(...staff.sites.map((s) => db().collection('sites').doc(s))),
@@ -43,24 +99,12 @@ export async function operations(staff: Staff) {
     patients,
     devices: devices.docs
       .filter((d) => !d.get('retired') && staff.sites.includes(d.get('site')))
-      .map((d) => {
-        const known = d.get('last_state'),
-          at = d.get('last_state_at');
-        return {
-          id: d.id,
-          name: d.get('name'),
-          site: d.get('site'),
-          state:
-            ['Saved locally', 'Accepted by gateway', 'Synced to cloud'].includes(known) && at
-              ? known
-              : 'Unknown',
-          at: typeof at === 'string' ? at : at?.toDate?.().toISOString() || null,
-        };
-      }),
+      .map(deviceView),
   };
 }
 export async function saveIntake(staff: Staff, input: Record<string, unknown>) {
-  const site = permitted(staff, input.site);
+  const admin = fullAdmin(staff),
+    site = await permitted(staff, input.site);
   let values;
   try {
     values = validatePatientInput({
@@ -116,7 +160,7 @@ export async function saveIntake(staff: Staff, input: Record<string, unknown>) {
   if (!before) reject(400, 'invalid', 'Reload the original profile before editing.');
   return db().runTransaction(async (tx) => {
     const [p, access] = await tx.getAll(ref, db().collection('patient_scopes').doc(id));
-    if (!p.exists || !access.get('sites')?.includes(site) || p.get('image_uploads_closed'))
+    if (!p.exists || (!admin && !access.get('sites')?.includes(site)) || p.get('image_uploads_closed'))
       reject(404, 'missing', 'Intake record unavailable.');
     const current = intakeView(id, p.data()!),
       patch: Record<string, unknown> = {},
@@ -156,16 +200,21 @@ export async function saveIntake(staff: Staff, input: Record<string, unknown>) {
     return { id };
   });
 }
-export async function attach(staff: Staff, form: FormData) {
+export async function attach(staff: Staff, form: FormData, portraitOnly = false) {
   const patient = key(form.get('patient')),
-    kind = form.get('kind');
-  const clinical = staff.role !== 'device_operator';
-  if (clinical && (kind !== 'portrait' || form.get('consent') !== 'confirmed'))
+    kind = form.get('kind'),
+    admin = fullAdmin(staff);
+  const directPortrait = portraitOnly || staff.role === 'doctor';
+  if (directPortrait && (kind !== 'portrait' || form.get('consent') !== 'confirmed'))
     reject(400, 'invalid', 'Confirm permission to add a profile photo.');
-  const site = clinical ? await portraitSite(staff, patient) : permitted(staff, form.get('site'));
+  const site = directPortrait
+    ? await portraitSite(staff, patient)
+    : await permitted(staff, form.get('site'));
   const sid = form.get('session') ? key(form.get('session')) : '',
     caption = field(form.get('caption'), 'caption', 200, true);
-  const reference = clinical ? 'Portrait consent confirmed by staff' : field(form.get('reference'), 'media authorization reference', 160),
+  const reference = directPortrait
+      ? 'Portrait consent confirmed by staff'
+      : field(form.get('reference'), 'media authorization reference', 160),
     captured = field(form.get('captured'), 'capture time', 40, true);
   if (captured && !Number.isFinite(Date.parse(captured)))
     reject(400, 'invalid', 'Invalid capture time.');
@@ -182,16 +231,20 @@ export async function attach(staff: Staff, form: FormData) {
   if (kind === 'portrait' && sid) reject(400, 'invalid', 'A portrait belongs to the patient profile.');
   const ref = db().collection('patient_scopes').doc(patient),
     record = db().collection('patients').doc(patient);
-  const [scope, p, visit] = await Promise.all([
+  const [scope, p, visit, recordedSession] = await Promise.all([
     ref.get(),
     record.get(),
     sid ? ref.collection('visits').doc(sid).get() : null,
+    sid && admin ? record.collection('sessions').doc(sid).get() : null,
   ]);
   if (
     !p.exists ||
     p.get('image_uploads_closed') ||
-    (!clinical && !scope.get('sites')?.includes(site)) ||
-    (sid && visit?.get('site') !== site)
+    (!directPortrait && !admin && !scope.get('sites')?.includes(site)) ||
+    (sid &&
+      (admin
+        ? (!visit?.exists && !recordedSession?.exists) || (visit?.exists && visit.get('site') !== site)
+        : visit?.get('site') !== site))
   )
     reject(404, 'missing', 'The patient or visit is unavailable at this site.');
   let body = Buffer.from(await blob.arrayBuffer());

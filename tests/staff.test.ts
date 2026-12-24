@@ -4,6 +4,8 @@ import { hostedStaffReady } from '../src/server/hosted-staff.mjs';
 import {
   accessMode,
   doctorProfile,
+  fullAdmin,
+  intakeRoles,
   requestRole,
   needsPhone,
   staffTitle,
@@ -112,7 +114,13 @@ test('a super admin reviews any current grant for oversight, whatever the target
   assert.equal(eligible({ ...grant, revoked: true }, admin, 150), false);
   assert.equal(eligible({ ...grant, expires: 150 }, admin, 150), false);
   assert.equal(eligible(grant, { ...admin, status: 'disabled' }, 150), false);
+  assert.equal(fullAdmin(admin), true);
+  assert.equal(fullAdmin({ ...admin, status: 'pending' }), false);
+  assert.equal(fullAdmin({ ...admin, status: 'disabled' }), false);
+  assert.equal(fullAdmin(staff), false);
+  assert.equal(fullAdmin({ ...staff, role: 'device_operator' }), false);
   assert.deepEqual(reviewRoles, ['doctor', 'super_admin']);
+  assert.deepEqual(intakeRoles, ['device_operator', 'super_admin']);
 });
 test('an approved doctor reads every registered patient and a grant narrows one record', () => {
   assert.equal(accessMode(staff, []), 'full');

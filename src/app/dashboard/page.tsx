@@ -18,6 +18,7 @@ export default async function Dashboard() {
       ...(admin ? [
         { href: '/dashboard/admin', icon: ShieldCheck, label: 'Manage the team', detail: 'Review access requests and clinic assignments.' },
         { href: '/dashboard/admin?tab=sites', icon: Building2, label: 'Manage sites', detail: 'Set up clinics and assign devices.' },
+        { href: '/dashboard/operations', icon: ClipboardPlus, label: 'Intake & devices', detail: 'Register patients, update details or attach images.' },
       ] : []),
     ] : [
       { href: '/dashboard/operations', icon: ClipboardPlus, label: 'Start intake', detail: 'Register patients, update details or attach images.' },
@@ -45,7 +46,7 @@ export default async function Dashboard() {
               <h2>{label}</h2><p>{detail}</p>
             </Link>)}
         </div>
-        {!pending && staff.role === 'doctor' && <RecentMeasurements/>}
+        {!pending && clinical && <RecentMeasurements/>}
       </section>
     </WorkspaceFrame>
   );

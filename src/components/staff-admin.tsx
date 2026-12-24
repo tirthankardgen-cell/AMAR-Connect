@@ -450,7 +450,7 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               }}
             >
               <h2>Patient permissions</h2>
-              <p>Approved clinicians can review registered patients. A grant sets the sections and visits they can see for one patient. PDF downloads require authorization for the complete record.</p>
+              <p>Approved clinicians can review registered patients. A grant sets the sections and visits they can see for one patient, and permits clinician PDF downloads for the complete record. Administrators always have full access.</p>
               <label className="field">
                 Patient ID
                 <input name="patient" required defaultValue={query.get("patient") ?? ""} />

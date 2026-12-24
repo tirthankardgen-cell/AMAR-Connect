@@ -64,7 +64,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         ...(staff?.role === 'super_admin' && staff.status === 'active'
           ? [{ url: '/dashboard/admin', label: 'Team & access', Icon: Shield }]
           : []),
-        ...(staff?.role === 'device_operator' && staff.status === 'active'
+        ...(staff &&
+        (staff.role === 'device_operator' || staff.role === 'super_admin') &&
+        staff.status === 'active'
           ? [{ url: '/dashboard/operations', label: 'Intake & devices', Icon: ClipboardList }]
           : []),
         {

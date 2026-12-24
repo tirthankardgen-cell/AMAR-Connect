@@ -60,7 +60,7 @@ Sources: [Next.js](https://registry.npmjs.org/next/latest),
 
 New staff sign in with a verified work email or Google account, enter a name, select **Doctor**, **Clinical expert** or **Centre user** and send a request. The administrator assigns a clinic and approves or declines under **Team & access → Access requests**. Doctors and clinical experts share clinical permissions. A centre user manages intake and images at assigned sites. Requested accounts need no invitation, professional registration form or phone setup during this prototype. The browser remembers successful sign-ins. Choose **Sign out** on shared devices. [Staff setup](docs/STAFF_ACCESS.md)
 
-Approved clinicians and administrators can review registered patients. Explicit grants can limit the sections and visits clinicians can see. Downloading the complete record always requires export authorization.
+Approved clinicians and administrators can review registered patients. Explicit grants can limit the sections and visits clinicians can see. Administrators have full access across patient review, full-history PDF downloads, portrait/image uploads and intake, while clinician full-history PDF downloads require export authorization.
 
 ## Vercel and Firebase
 

@@ -22,11 +22,11 @@ The pilot uses verified identity and an administrator decision for requests. Bef
 
 ## Patient access
 
-Approved clinicians and administrators see the patient directory. A clinician can read a registered record with no applicable grant history. When a previously applicable grant expires or is revoked, access stays closed until another current grant applies. A grant can narrow access to particular sections and visits. Administrators have oversight access. All full-history PDF downloads require complete, current export authorization.
+Approved clinicians and administrators see the patient directory. A clinician can read a registered record with no applicable grant history. When a previously applicable grant expires or is revoked, access stays closed until another current grant applies. A grant can narrow access to particular sections and visits. Administrators have full access across every workspace section, patient record, portrait or visit-image upload, intake action and full-history PDF download. Clinician full-history PDF downloads require complete, current export authorization.
 
-In **Team & access → Patient access**, enter the patient ID, site, clinician or site group, permitted sections and visits, consent reference and expiry. Verify any visit-to-site associations against source evidence. Enable full-history export only when consent covers every section and visit. The link from an unavailable report in the administrator's patient view fills in the patient ID. The server checks current grants again and audits report release.
+In **Team & access → Patient access**, enter the patient ID, site, clinician or site group, permitted sections and visits, consent reference and expiry. Verify any visit-to-site associations against source evidence. Enable full-history export only when consent covers every section and visit. The server checks current grants again and audits every report release.
 
-**Intake & devices** lets centre users register patients, correct intake details, attach authorized images and check assigned devices. Website changes carry the signed-in staff UID. Offline field work on Module 2 is independent of the website.
+**Intake & devices** lets centre users and administrators register patients, correct intake details, attach authorized images and check devices. Website changes carry the signed-in staff UID. Offline field work on Module 2 is independent of the website.
 
 ## Firebase records
 

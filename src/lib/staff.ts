@@ -1,10 +1,11 @@
 export const roles = ['super_admin', 'doctor', 'device_operator'] as const;
 export type Role = (typeof roles)[number];
-// Clinical staff open the patient directory. The super admin reviews any record
-// for oversight; a doctor reads every registered patient. A grant for that
-// doctor narrows one record's sections, visits and export. Owner direction,
-// 15 December 2026.
+// Clinical staff open the patient directory. Active administrators have full
+// access across patient review, PDF export, media and intake (owner direction,
+// 25 December 2026). An active doctor reads every registered patient; a grant
+// for that doctor narrows one record's sections, visits and export.
 export const reviewRoles: Role[] = ['doctor', 'super_admin'];
+export const intakeRoles: Role[] = ['device_operator', 'super_admin'];
 export const portalNames: Record<Role, string> = {
   doctor: 'AMAR Clinical', device_operator: 'AMAR Centre', super_admin: 'AMAR Command',
 };
@@ -148,13 +149,16 @@ export function eligible(grant: Grant, staff: Staff, now = Date.now()) {
     (grant.target === 'staff:' + staff.uid || grant.target === 'site:' + grant.site)
   );
 }
+export function fullAdmin(staff: Staff) {
+  return staff.status === 'active' && staff.role === 'super_admin';
+}
 // How much of one patient record an account may read. `granted` keeps the
-// grant's section and visit scope; `full` reads the whole registered record
-// because the owner directed that approved clinical accounts are authorized to
-// every patient. Export still requires an explicit grant, never `full`.
+// grant's section and visit scope; `full` reads the whole registered record.
+// Administrators always have full read and export access; clinician export
+// still requires an explicit complete grant.
 export function accessMode(staff: Staff, grants: Grant[]): 'denied' | 'full' | 'granted' {
   if (staff.status !== 'active') return 'denied';
-  if (staff.role === 'super_admin') return 'full';
+  if (fullAdmin(staff)) return 'full';
   if (staff.role !== 'doctor') return 'denied';
   return grants.length ? 'granted' : 'full';
 }
