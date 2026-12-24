@@ -4,6 +4,7 @@ import { staffRequest, friendly, uploadPatientImage } from '@/lib/staff-client';
 import { dateLabel } from '@/lib/patient-history';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import type { operations } from '@/server/operations';
+import { ReportDownload } from './patient-admin';
 type Overview = Awaited<ReturnType<typeof operations>>;
 export function StaffOperations({ initial }: { initial: Overview }) {
   const [model, setModel] = useState(initial),
@@ -203,6 +204,7 @@ export function StaffOperations({ initial }: { initial: Overview }) {
                 <button className="button" disabled={busy} onClick={() => open('media', p.id)}>
                   Attach image
                 </button>
+                <ReportDownload patient={p} compact />
               </div>
             </div>
           ))}

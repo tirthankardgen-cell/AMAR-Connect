@@ -6,7 +6,7 @@ The website bundles its artwork. From this checkout, `node scripts/generate-bran
 
 Visitors can explore a fictional directory at `/demo`. Staff sign in through **Clinical**, **Centre** or **Admin**. **Overview** shows the actions for the current role. Clinicians see recent measurements there and can open **Patient directory** to search and filter the full list.
 
-Each patient has a **Patient profile**, **Latest readings**, **Visit history** and searchable **Transcripts**. Visit history groups measurements, waveforms, transcripts, care decisions and images by monitoring session. The directory and every patient view offer a full patient PDF with charts and a machine-readable attachment. The server checks export authorization before each download. [Patient history and Firestore contract](docs/PATIENT_HISTORY.md)
+Each patient has a **Patient profile**, **Latest readings**, **Visit history** and searchable **Transcripts**. Visit history groups measurements, waveforms, transcripts, care decisions and images by monitoring session. The directory, every patient view and **Intake & devices** offer a patient PDF with charts and a machine-readable attachment. The server checks record authorization and logs the release before each download. [Patient history and Firestore contract](docs/PATIENT_HISTORY.md)
 
 In the complete AMAR workspace, the
 [master project plan](../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md) governs the
@@ -60,7 +60,7 @@ Sources: [Next.js](https://registry.npmjs.org/next/latest),
 
 New staff sign in with a verified work email or Google account, enter a name, select **Doctor**, **Clinical expert** or **Centre user** and send a request. The administrator assigns a clinic and approves or declines under **Team & access → Access requests**. Doctors and clinical experts share clinical permissions. A centre user manages intake and images at assigned sites. Requested accounts need no invitation, professional registration form or phone setup during this prototype. The browser remembers successful sign-ins. Choose **Sign out** on shared devices. [Staff setup](docs/STAFF_ACCESS.md)
 
-Approved clinicians and administrators can review registered patients. Explicit grants can limit the sections and visits clinicians can see. Administrators have full access across patient review, full-history PDF downloads, portrait/image uploads and intake, while clinician full-history PDF downloads require export authorization.
+Approved clinicians and administrators can review registered patients and download PDF reports. Explicit grants can limit the sections and visits clinicians can see (and narrow their exported PDF accordingly). Assigned centre users can also download PDF reports for patients at their sites under **Intake & devices**, and visitors can download fictional sample PDFs in `/demo`. Administrators have full access across patient review, PDF downloads, portrait/image uploads and intake.
 
 ## Vercel and Firebase
 

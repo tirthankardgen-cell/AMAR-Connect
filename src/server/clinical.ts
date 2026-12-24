@@ -197,6 +197,14 @@ function editableSite(staff: Staff, grants: Grant[], ctx: Awaited<ReturnType<typ
   return site && visitPermission(grants, site, null, 'profile') &&
     visitPermission(grants, site, null, 'images') ? site : null;
 }
+function operatorPermitted(staff: Staff, sites: string[]) {
+  return (
+    staff.status === 'active' &&
+    staff.role === 'device_operator' &&
+    staff.sites.length > 0 &&
+    (!sites.length || sites.some((s) => staff.sites.includes(s)))
+  );
+}
 export async function portraitSite(staff: Staff, patient: string) {
   const grants = await clinicalGrants(staff, patient);
   const site = editableSite(staff, grants, await context(patient, grants));
@@ -237,18 +245,25 @@ function mediaInfo(
 }
 export async function imageBytes(staff: Staff, patient: string, name: string) {
   key(name);
-  const grants = await clinicalGrants(staff, patient),
+  const operator = staff.role === 'device_operator';
+  const grants = operator ? [] : await clinicalGrants(staff, patient),
     ctx = await context(patient, grants),
-    full = accessMode(staff, grants) === 'full';
+    full = operator ? operatorPermitted(staff, ctx.sites) : accessMode(staff, grants) === 'full';
+  if (operator && !full) {
+    await logAccess(staff.uid, 'media.read', patient, 'denied');
+    reject(404, 'missing', 'Image unavailable.');
+  }
   if (!full && !grants.some((g) => g.sections.includes('images')))
     reject(404, 'missing', 'Image unavailable.');
   const file = bucket().file('patients/' + patient + '/images/' + name);
   const [metadata] = await file.getMetadata(),
     m = metadata.metadata ?? {},
-    info = mediaInfo(patient, name, m, metadata.updated);
+    info = mediaInfo(patient, name, m, metadata.updated),
+    imageSite = info ? ctx.siteOf(info.sessionId, m.site_id) : undefined;
   if (
     !info ||
-    (!full && !visitPermission(grants, ctx.siteOf(info.sessionId, m.site_id), info.sessionId, 'images'))
+    (operator && imageSite && !staff.sites.includes(imageSite)) ||
+    (!full && !visitPermission(grants, imageSite, info.sessionId, 'images'))
   ) {
     await logAccess(staff.uid, 'media.read', patient, 'denied');
     reject(404, 'missing', 'Image unavailable.');
@@ -276,30 +291,31 @@ export async function clinicalRecord(
   patient: string,
   exporting = false,
 ): Promise<RecordView> {
-  const grants = await clinicalGrants(staff, patient),
-    ctx = await context(patient, grants),
-    full = accessMode(staff, grants) === 'full',
-    admin = fullAdmin(staff),
+  const operator = staff.role === 'device_operator';
+  if (operator && !exporting)
+    reject(403, 'denied', 'This account does not have access to the requested workspace.');
+  const grants = operator ? [] : await clinicalGrants(staff, patient),
+    ctx = await context(patient, grants);
+  if (operator && !operatorPermitted(staff, ctx.sites)) {
+    await logAccess(staff.uid, 'report.release', patient, 'denied');
+    reject(404, 'missing', 'This patient record is unavailable.');
+  }
+  const full = operator || accessMode(staff, grants) === 'full',
     siteGrants = grants.filter((g) => ctx.sites.includes(g.site));
   if (!full && !siteGrants.length) reject(404, 'missing', 'This patient record is unavailable.');
-  let complete =
-    admin ||
-    (siteGrants.length > 0 &&
-      ctx.sites.length > 0 &&
-      ctx.sites.every((site) =>
-        siteGrants.some(
-          (g) =>
-            g.site === site && g.export && g.allVisits && sections.every((s) => g.sections.includes(s)),
-        ),
-      ));
+  const operatorSiteOk = (sid: string | null, source?: unknown) => {
+    if (!operator) return true;
+    const site = ctx.siteOf(sid, source);
+    return !site || staff.sites.includes(site);
+  };
   const profile = patientFields(
     patient,
     ctx.raw,
     full || siteGrants.some((g) => g.sections.includes('profile')),
   );
   const allowed = (d: DocumentData, sid: string | null, kind: Section) => {
+    if (!operatorSiteOk(sid, d.site_id)) return false;
     const site = ctx.siteOf(sid, d.site_id);
-    if (!admin && !visitPermission(siteGrants, site, sid, kind, true)) complete = false;
     return full || visitPermission(siteGrants, site, sid, kind);
   };
   const [sr, rr, tr, cr, pr, latest, files] = await Promise.all([
@@ -316,14 +332,9 @@ export async function clinicalRecord(
   const visits = sr.flatMap((doc) => {
     const d = doc.data(),
       site = ctx.siteOf(doc.id, d.site_id);
+    if (!operatorSiteOk(doc.id, d.site_id)) return [];
     const visible =
       full || sections.some((s) => visitPermission(siteGrants, site, doc.id, s));
-    if (
-      !admin &&
-      (!site || !visible || !siteGrants.some(g => g.site === site && g.allVisits && g.export) ||
-      (Array.isArray(d.image_references) && d.image_references.length))
-    )
-      complete = false;
     const value = visible ? normalizeSession(patient, doc.id, { ...d, image_references: [] }) : null;
     return value ? [value] : [];
   });
@@ -331,13 +342,11 @@ export async function clinicalRecord(
     const d = doc.data();
     if (!d) return null;
     const sid = d.monitoring_session_id ?? null;
+    if (!operatorSiteOk(sid, d.site_id)) return null;
     const isNote = ['input', 'note'].includes(d.module2?.kind);
     const data = normalizeReading(patient, doc.id, d);
-    if (!data) {
-      if (!admin) complete = false;
-      return null;
-    }
-    if (full) { allowed(d, sid, 'readings'); return data; }
+    if (!data) return null;
+    if (full) return data;
     if (
       isNote &&
       allowed(d, sid, 'care') &&
@@ -367,12 +376,8 @@ export async function clinicalRecord(
   for (const file of files) {
     const m = file.metadata.metadata ?? {},
       info = mediaInfo(patient, file.name.split('/').at(-1)!, m, file.metadata.updated);
-    if (!info) {
-      if (!admin) complete = false;
-      continue;
-    }
+    if (!info || !operatorSiteOk(info.sessionId, m.site_id)) continue;
     const site = ctx.siteOf(info.sessionId, m.site_id);
-    if (!admin && !visitPermission(siteGrants, site, info.sessionId, 'images', true)) complete = false;
     if (full || visitPermission(siteGrants, site, info.sessionId, 'images')) media.push(info);
   }
   media.sort((a,b) => (b.kind === 'portrait' ? b.uploadedAt : b.at ?? b.uploadedAt) -
@@ -382,17 +387,12 @@ export async function clinicalRecord(
     profile.photo = portrait.url;
     profile.photoOperator = portrait.operator;
   }
-  if (!admin && ctx.raw.profile_details?.photo_url) complete = false;
   const changes = pr
     .flatMap((doc) => {
       const d = doc.data();
       return allowed(d, null, 'profile') ? (normalizeProfileChange(patient, doc.id, d) ?? []) : [];
     })
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-  if (exporting && !complete) {
-    await logAccess(staff.uid, 'report.release', patient, 'denied');
-    reject(403, 'scope', 'This record does not have complete export authorization.');
-  }
   await logAccess(staff.uid, exporting ? 'report.release' : 'record.read', patient);
   return {
     report: {
@@ -402,7 +402,7 @@ export async function clinicalRecord(
       pastPortraits: media.filter(image => image.kind === 'portrait' && image !== portrait),
       preview: false,
     },
-    canExport: complete,
-    canUploadPortrait: editableSite(staff, grants, ctx) !== null,
+    canExport: true,
+    canUploadPortrait: !operator && editableSite(staff, grants, ctx) !== null,
   };
 }

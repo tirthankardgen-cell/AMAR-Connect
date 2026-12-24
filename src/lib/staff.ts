@@ -1,9 +1,10 @@
 export const roles = ['super_admin', 'doctor', 'device_operator'] as const;
 export type Role = (typeof roles)[number];
 // Clinical staff open the patient directory. Active administrators have full
-// access across patient review, PDF export, media and intake (owner direction,
-// 25 December 2026). An active doctor reads every registered patient; a grant
-// for that doctor narrows one record's sections, visits and export.
+// access across patient review, PDF export, media and intake; active doctors,
+// clinical experts and assigned centre users can download PDF reports for their
+// authorized records (owner direction, 25 December 2026). A grant for a doctor
+// narrows one record's sections and visits.
 export const reviewRoles: Role[] = ['doctor', 'super_admin'];
 export const intakeRoles: Role[] = ['device_operator', 'super_admin'];
 export const portalNames: Record<Role, string> = {

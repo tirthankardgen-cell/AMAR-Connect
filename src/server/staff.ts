@@ -64,7 +64,7 @@ function transientAuthError(error: unknown) {
 }
 const denied = () =>
   reject(403, 'denied', 'This account does not have access to the requested workspace.');
-export async function requireSession(cookie?: string, role?: Role | Role[]) {
+export async function requireSession(cookie?: string, role?: Role | readonly Role[]) {
   if (!cookie) reject(401, 'signin', 'Sign in to continue.');
   let identity: DecodedIdToken;
   try {

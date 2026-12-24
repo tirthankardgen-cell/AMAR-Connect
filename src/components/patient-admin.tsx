@@ -12,7 +12,7 @@ import type { Patient } from '@/lib/model';
 import { useWorkspace } from './workspace-provider';
 
 export function ReportDownload({ patient, compact = false, canExport = true }: {
-  patient: Patient; compact?: boolean; canExport?: boolean;
+  patient: Pick<Patient, 'id' | 'name'>; compact?: boolean; canExport?: boolean;
 }) {
   const { preview, staff, online } = useWorkspace();
   const [busy, setBusy] = useState(false);

@@ -370,7 +370,7 @@ test('site consent, visit scope, original media, PDF release and revocation gove
     segments: [{ text: 'Held for site verification' }],
   });
   const held = await clinicalRecord(doctor, patient);
-  assert.equal(held.canExport, false);
+  assert.equal(held.canExport, true);
   assert.equal(held.report.visits.flatMap((v) => v.transcripts).length, 1);
   await unknown.delete();
   await p
@@ -384,12 +384,14 @@ test('site consent, visit scope, original media, PDF release and revocation gove
     });
   await adminChange(admin, { ...base, site: siteB, visits: ['s2'], export: false });
   const restricted = await clinicalRecord(doctor, patient);
-  assert.equal(restricted.canExport, false);
+  assert.equal(restricted.canExport, true);
   assert.ok(!restricted.report.visits.some((v) => v.id === 's2'));
-  await rejectCode(() => clinicalRecord(doctor, patient, true), 'scope');
+  const restrictedExport = await clinicalRecord(doctor, patient, true);
+  assert.ok(!restrictedExport.report.visits.some((v) => v.id === 's2'));
   assert.equal((await directoryEntry(doctor, patient)).latest.id, 'r1');
   await adminChange(admin, { action: 'revokeGrant', id: g.id });
   await rejectCode(() => clinicalRecord(doctor, patient), 'missing');
+  await rejectCode(() => clinicalRecord(doctor, patient, true), 'missing');
   await rejectCode(() => imageBytes(doctor, patient, 'original'), 'missing');
   assert.equal(await directoryEntry(doctor, patient), undefined);
   const limited = await adminChange(admin, {
@@ -398,7 +400,8 @@ test('site consent, visit scope, original media, PDF release and revocation gove
     allVisits: false,
     export: false,
   });
-  const speech = await clinicalRecord(doctor, patient);
+  const speech = await clinicalRecord(doctor, patient, true);
+  assert.equal(speech.canExport, true);
   assert.equal(speech.report.visits.flatMap((v) => v.readings).length, 0);
   assert.equal(speech.report.patient.mobile, null);
   assert.equal(speech.report.visits.flatMap((v) => v.transcripts).length, 1);
@@ -497,7 +500,7 @@ test('editing a profile adds a consented portrait without creating a visit', asy
   assert.equal(replaced.report.pastPortraits.length, 1);
   assert.equal(replaced.report.visits.length, before.report.visits.length);
 });
-test('an active administrator has full PDF export, portrait and intake access without per-patient grants', async () => {
+test('doctors, clinical experts, centre users and administrators can all download authorized PDF reports', async () => {
   const gwId = id('gateway-patient'),
     gw = db().collection('patients').doc(gwId);
   await gw.set({
@@ -520,8 +523,52 @@ test('an active administrator has full PDF export, portrait and intake access wi
     segments: [{ text: 'Gateway speech fixture', speaker_id: 'Speaker 1' }],
   });
   const docView = await clinicalRecord(doctor, gwId);
-  assert.equal(docView.canExport, false);
-  await rejectCode(() => clinicalRecord(doctor, gwId, true), 'scope');
+  assert.equal(docView.canExport, true);
+  const docExport = await clinicalRecord(doctor, gwId, true);
+  assert.equal(docExport.canExport, true);
+  assert.equal(docExport.report.visits.length, 1);
+
+  const expertAddr = email('expert-export');
+  await makeUser(expertAddr, null);
+  const expertReq = await startSession({
+    idToken: await idToken(expertAddr),
+    action: 'request',
+    name: 'Sample clinical expert',
+    title: 'clinical_expert',
+  });
+  await adminChange(admin, {
+    action: 'reviewRequest',
+    uid: expertReq.staff.uid,
+    decision: 'approve',
+    site: siteA,
+    revision: 1,
+  });
+  const expert = await requireSession(expertReq.cookie, 'doctor');
+  const expertExport = await clinicalRecord(expert, gwId, true);
+  assert.equal(expertExport.canExport, true);
+
+  await rejectCode(() => clinicalRecord(operator, first.id, false), 'denied');
+  const opFirstExport = await clinicalRecord(operator, first.id, true);
+  assert.equal(opFirstExport.canExport, true);
+  assert.ok(opFirstExport.report.visits.some((v) => v.id === 's1'));
+  assert.ok(!opFirstExport.report.visits.some((v) => v.id === 's2'));
+  assert.deepEqual(
+    Buffer.from(await (await imageBytes(operator, first.id, 'original')).arrayBuffer()),
+    readFileSync('public/favicon.png'),
+  );
+  const opGwExport = await clinicalRecord(operator, gwId, true);
+  assert.equal(opGwExport.canExport, true);
+  const otherSitePatient = await saveIntake(admin, {
+    action: 'register',
+    site: siteB,
+    name: 'Clinic B Only',
+    mobile: '+12025550199',
+    age: 29,
+    sex: 'Male',
+    requestId: randomUUID(),
+  });
+  await rejectCode(() => clinicalRecord(operator, otherSitePatient.id, true), 'missing');
+  await rejectCode(() => imageBytes(operator, otherSitePatient.id, 'original'), 'missing');
 
   const adminView = await clinicalRecord(admin, gwId);
   assert.equal(adminView.canExport, true);

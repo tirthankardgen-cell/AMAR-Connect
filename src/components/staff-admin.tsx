@@ -443,14 +443,14 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
                       .filter(Boolean),
                     expires: Date.parse(v.expires),
                     allVisits: v.allVisits === 'on',
-                    export: v.export === 'on',
+                    export: true,
                   })
                 )
                   f.reset();
               }}
             >
               <h2>Patient permissions</h2>
-              <p>Approved clinicians can review registered patients. A grant sets the sections and visits they can see for one patient, and permits clinician PDF downloads for the complete record. Administrators always have full access.</p>
+              <p>Approved clinicians, centre users and administrators can download PDF reports for their authorized view. A grant sets the sections and visits a clinician can see for one patient. Administrators always have full access.</p>
               <label className="field">
                 Patient ID
                 <input name="patient" required defaultValue={query.get("patient") ?? ""} />
@@ -490,10 +490,6 @@ export function StaffAdmin({ initial, actor }: { initial: Overview; actor: strin
               <label>
                 <input name="allVisits" type="checkbox" defaultChecked /> Include all visits at this
                 site, including captures without a per-visit site mapping
-              </label>
-              <label>
-                <input name="export" type="checkbox" /> Permit full-history PDF when the entire record is
-                authorized
               </label>
               <label className="field">
                 Consent or authorization reference

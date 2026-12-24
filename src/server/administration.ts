@@ -134,13 +134,12 @@ async function addGrant(actor: Staff, input: Record<string, unknown>) {
     (!allVisits && !visits.length) ||
     !Number.isFinite(starts) ||
     !Number.isFinite(expires) ||
-    expires <= Math.max(starts, Date.now()) ||
-    (input.export === true && (!allVisits || !sections.every((s) => allowed.includes(s))))
+    expires <= Math.max(starts, Date.now())
   )
     reject(
       400,
       'invalid',
-      'Review the sections, visit scope, authorization dates and export permission.',
+      'Review the sections, visit scope and authorization dates.',
     );
   const ref = db().collection('patient_grants').doc(),
     scope = db().collection('patient_scopes').doc(patient);
@@ -152,7 +151,7 @@ async function addGrant(actor: Staff, input: Record<string, unknown>) {
     sections: allowed,
     visits,
     allVisits,
-    export: input.export === true,
+    export: input.export !== false,
     starts,
     expires,
     revoked: false,
