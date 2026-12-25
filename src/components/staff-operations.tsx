@@ -1,10 +1,12 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { staffRequest, friendly, uploadPatientImage } from '@/lib/staff-client';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { dateLabel } from '@/lib/patient-history';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import type { operations } from '@/server/operations';
 import { ReportDownload } from './patient-admin';
+import { PatientAvatar } from './ui';
 type Overview = Awaited<ReturnType<typeof operations>>;
 export function StaffOperations({ initial }: { initial: Overview }) {
   const [model, setModel] = useState(initial),
@@ -15,9 +17,10 @@ export function StaffOperations({ initial }: { initial: Overview }) {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [request, setRequest] = useState('');
+  const debouncedQuery = useDebouncedValue(query, 240);
   const patient = model.patients.find((p) => p.id === selected),
     sites = model.sites.filter((s) => form === 'register' || patient?.sites.includes(s.id));
-  const matches = model.patients.filter(p => (p.name + ' ' + p.id).toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = model.patients.filter(p => (p.name + ' ' + p.id + ' ' + (p.displayId ?? '')).toLowerCase().includes(debouncedQuery.trim().toLowerCase()));
   function open(kind: typeof form, id = '') {
     setForm(kind);
     setSelected(id);
@@ -191,11 +194,15 @@ export function StaffOperations({ initial }: { initial: Overview }) {
         {matches
           .map((p) => (
             <div key={p.id} className="staff-row row-actions">
-              <div>
-                <strong>{p.name}</strong>
-                <p>
-                  {p.id} · {p.mobile}
-                </p>
+              <div className="identity">
+                <PatientAvatar name={p.name} photo={p.photo} size={42} />
+                <div>
+                  <strong>{p.name}</strong>
+                  <p>
+                    {p.displayId ?? p.id}
+                    {p.mobile ? ' · ' + p.mobile : ''}
+                  </p>
+                </div>
               </div>
               <div className="form-actions">
                 <button className="button" disabled={busy} onClick={() => open('edit', p.id)}>

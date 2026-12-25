@@ -9,6 +9,7 @@ import { AlertTriangle, Download, LoaderCircle, Pencil, Trash2, X } from 'lucide
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import { friendly, staffRequest, uploadPatientImage } from '@/lib/staff-client';
 import type { Patient } from '@/lib/model';
+import { mediaWebpUrl } from './ui';
 import { useWorkspace } from './workspace-provider';
 
 export function ReportDownload({ patient, compact = false, canExport = true }: {
@@ -169,8 +170,8 @@ export function PatientActions({ patient, edit = false, canUploadPortrait = fals
               </button>
             </div>
             {canUploadPortrait && <div className="portrait-picker">
-              {(photo?.url || patient.photo) && <Image src={photo?.url || patient.photo!} alt="Profile photo preview"
-                width={64} height={64} unoptimized/>}
+              {(photo?.url || patient.photo) && <Image src={photo?.url || mediaWebpUrl(patient.photo!, 128)} alt="Profile photo preview"
+                width={64} height={64} loading="lazy" decoding="async" unoptimized/>}
               <label className="field">{patient.photo ? 'Replace profile photo' : 'Add profile photo'}
                 <input type="file" name="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
                   onChange={e => {

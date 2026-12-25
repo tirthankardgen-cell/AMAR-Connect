@@ -1,5 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase.ts';
+import { invalidateAccessCache } from './redis.ts';
 import { audit, changeStaff, issueInvite, listStaff, revokeInvitation } from './staff.ts';
 import {
   field,
@@ -106,16 +107,21 @@ export async function adminChange(actor: Staff, input: Record<string, unknown>) 
       return { id: await addGrant(actor, input) };
     case 'revokeGrant': {
       const ref = db().collection('patient_grants').doc(key(input.id));
+      let revokedPatient: string | undefined;
       await db().runTransaction(async (tx) => {
-        if (!(await tx.get(ref)).exists) reject(404, 'missing', 'Grant unavailable.');
+        const snap = await tx.get(ref);
+        if (!snap.exists) reject(404, 'missing', 'Grant unavailable.');
+        revokedPatient = typeof snap.get('patient') === 'string' ? snap.get('patient') : undefined;
         tx.update(ref, { revoked: true, revokedAt: FieldValue.serverTimestamp() });
         audit(tx, actor.uid, 'grant.revoke', ref.id);
       });
-      break;
+      await invalidateAccessCache(revokedPatient);
+      return { saved: true };
     }
     default:
       reject(400, 'invalid', 'Unknown administrative action.');
   }
+  await invalidateAccessCache();
   return { saved: true };
 }
 async function addGrant(actor: Staff, input: Record<string, unknown>) {
@@ -177,5 +183,6 @@ async function addGrant(actor: Staff, input: Record<string, unknown>) {
     tx.create(ref, { ...grant, approvedBy: actor.uid, createdAt: FieldValue.serverTimestamp() });
     audit(tx, actor.uid, 'grant.create', ref.id);
   });
+  await invalidateAccessCache(patient);
   return ref.id;
 }

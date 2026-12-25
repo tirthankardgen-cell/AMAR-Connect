@@ -3,11 +3,12 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LayoutGrid, List, Pencil, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useDirectory } from '@/lib/use-patients';
-import { initials, monitoringState, type Patient, type Reading } from '@/lib/model';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { monitoringState, type Patient, type Reading } from '@/lib/model';
 import { dateLabel, hasMeasurements } from '@/lib/patient-history';
 import { useCaptureClock, useWorkspace } from './workspace-provider';
 import { ReportDownload } from './patient-admin';
-import { DataMessage, StatusPill } from './ui';
+import { DataMessage, PatientAvatar, StatusPill } from './ui';
 
 function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: Reading | null; grid: boolean }) {
   const { href, preview } = useWorkspace(), ref = useRef<HTMLAnchorElement>(null);
@@ -23,7 +24,7 @@ function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: R
   const state = measured ? preview ? 'sample' : monitoringState(latest, now) : 'waiting';
   return <div className={grid ? 'patient-tile-wrap' : 'patient-row-wrap'}>
     <Link ref={ref} href={href('/patients/' + encodeURIComponent(patient.id))} prefetch={false} className={grid ? 'patient-tile' : 'patient-row'} aria-label={'Open ' + patient.name + ', ' + patient.id}>
-      <div className="identity"><span className="avatar">{initials(patient.name)}</span><div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div></div>
+      <div className="identity"><PatientAvatar name={patient.name} photo={patient.photo} size={42}/><div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div></div>
       <span className="row-meta">{patient.age === null ? 'Age unrecorded' : patient.age + ' years'} · {patient.sex}</span>
       <span className="row-time">{measured ? dateLabel(latest?.capturedAt) : 'No measurement'}</span>
       <StatusPill status={state}/>
@@ -46,7 +47,7 @@ export function RecentMeasurements() {
       source.loading ? <DirectorySkeleton/> : !rows.length ? <p>No recent measurements to display.</p> :
       rows.map(({ patient, latest }) => <Link key={patient.id} className="staff-row row-actions"
         href={'/dashboard/patients/' + encodeURIComponent(patient.id) + '?section=overview'} prefetch={false}>
-        <div className="identity"><span className="avatar">{initials(patient.name)}</span>
+        <div className="identity"><PatientAvatar name={patient.name} photo={patient.photo} size={42}/>
           <div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div>
         </div>
         <time>{dateLabel(latest?.capturedAt)}</time><ArrowRight size={16}/>
@@ -67,13 +68,14 @@ export function PatientDirectory() {
   const rows = source.data ?? [];
   const summaries = new Map(rows.map(row => [row.patient.id, row.latest]));
   const [search, setSearch] = useState(''), [sex, setSex] = useState('all'), [age, setAge] = useState('all');
+  const debouncedSearch = useDebouncedValue(search, 240);
   const [measurement, setMeasurement] = useState('all'), [sort, setSort] = useState('name'), [grid, setGrid] = useState(false);
-  const candidates = rows.map(row => row.patient).filter(p => (p.name + ' ' + p.id + ' ' + (p.displayId ?? '')).toLowerCase().includes(search.trim().toLowerCase())
+  const candidates = rows.map(row => row.patient).filter(p => (p.name + ' ' + p.id + ' ' + (p.displayId ?? '')).toLowerCase().includes(debouncedSearch.trim().toLowerCase())
     && (sex === 'all' || p.sex === sex) && (age === 'all' || (p.age === null ? age === 'unknown'
       : (p.age < 18 ? '0–17' : p.age < 36 ? '18–35' : p.age < 60 ? '36–59' : '60+') === age)))
     .sort((a,b) => sort === 'newest' ? (b.registeredAt ?? 0) - (a.registeredAt ?? 0) || a.id.localeCompare(b.id) : a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const visible = candidates.filter(p => measurement === 'all' || hasMeasurements(summaries.get(p.id) ?? null) === (measurement === 'measured'));
-  const filters = Boolean(search || age !== 'all' || sex !== 'all' || measurement !== 'all');
+  const filters = Boolean(search || debouncedSearch || age !== 'all' || sex !== 'all' || measurement !== 'all');
   function reset() { setSearch(''); setSex('all'); setAge('all'); setMeasurement('all'); }
   return <>
     <div className="page-heading directory-heading"><div><h1>Patient directory</h1>

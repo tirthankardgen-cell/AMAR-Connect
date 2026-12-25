@@ -4,19 +4,21 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, FileImage, HeartPulse, MapPin, Search, ArrowUpRight, Pencil, UserRound } from 'lucide-react';
 import { useRecord } from '@/lib/use-patients';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { finite, initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
 import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
 import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
-import { DataMessage, LoadingPanel, StatusPill } from './ui';
+import { DataMessage, LoadingPanel, mediaWebpUrl, StatusPill } from './ui';
 import { MobileRecordTabs, usePatientNavigation } from './patient-navigation';
 import { PatientActions, ReportDownload } from './patient-admin';
 
 function RecordPhoto({ image, portrait = false }: { image: RecordImage; portrait?: boolean }) {
   const [failed, setFailed] = useState(false);
+  const displayUrl = mediaWebpUrl(image.url, portrait ? 192 : 960);
   return <figure className={portrait ? 'portrait' : 'visit-image'}>
-    <a href={image.url} target="_blank" rel="noreferrer">{failed ? <span>Open image reference</span> :
-      <Image unoptimized src={image.url} width={portrait ? 96 : 420} height={portrait ? 96 : 260} alt={image.label} onError={() => setFailed(true)}/>}</a>
+    <a href={mediaWebpUrl(image.url)} target="_blank" rel="noreferrer">{failed ? <span>Open image reference</span> :
+      <Image unoptimized loading="lazy" decoding="async" src={displayUrl} width={portrait ? 96 : 420} height={portrait ? 96 : 260} alt={image.label} onError={() => setFailed(true)}/>}</a>
     {!portrait && <figcaption>{image.label}{image.at !== null && ' · ' + dateLabel(image.at)}<small>{operatorLabel(image.operator)}</small></figcaption>}
   </figure>;
 }
@@ -126,7 +128,8 @@ function VisitCard({ visit, speech = false, otherHref }: { visit: Visit; speech?
 }
 function TranscriptIndex({ visits, historyHref }: { visits: Visit[]; historyHref: string }) {
   const [search, setSearch] = useState('');
-  const query = search.trim().toLowerCase();
+  const debouncedSearch = useDebouncedValue(search, 240);
+  const query = debouncedSearch.trim().toLowerCase();
   const matches = !query ? visits : visits.filter(v =>
     [visitTitle(v), v.id, ...v.transcripts.flatMap(t => [t.language, t.fullText, t.operator, t.id,
       ...t.segments.flatMap(s => [s.speakerId, s.text])])].some(text => text?.toLowerCase().includes(query)));

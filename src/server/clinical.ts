@@ -1,7 +1,8 @@
-import { Readable } from 'node:stream';
 import { FieldPath, type Query, type DocumentData } from 'firebase-admin/firestore';
 import { db, bucket } from './firebase.ts';
 import { logAccess } from './staff.ts';
+import { cacheVersion, cachedBytes, cachedJson } from './redis.ts';
+import { encodePatientWebp } from './webp.ts';
 import {
   accessMode,
   eligible,
@@ -129,9 +130,18 @@ export async function directory(staff: Staff, after: string) {
   const limit = 10,
     page = await query.limit(limit).get();
   if (!page.size) return { rows: [], next: null };
-  const [grants, latest] = await Promise.all([
+  const [grants, latest, portraits] = await Promise.all([
     staffGrants(staff),
     Promise.all(page.docs.map((d) => d.ref.collection('monitoring').doc('latest').get())),
+    Promise.all(
+      page.docs.map(async (d) => {
+        try {
+          return await originals(d.id);
+        } catch {
+          return [];
+        }
+      }),
+    ),
   ]);
   const rows = [];
   for (const [i, doc] of page.docs.entries()) {
@@ -179,13 +189,42 @@ export async function directory(staff: Staff, after: string) {
     const profile =
       !restricted ||
       own.some((g) => ctx!.sites.includes(g.site) && g.sections.includes('profile'));
+    const canSeeImages =
+      !restricted ||
+      own.some((g) => ctx!.sites.includes(g.site) && g.sections.includes('images'));
+    const patient = patientFields(id, doc.data()!, profile);
+    if (profile && canSeeImages) {
+      const portrait = latestPortrait(
+        id,
+        portraits[i],
+        restricted ? (sid, source) => visitPermission(own, ctx!.siteOf(sid, source), sid, 'images') : () => true,
+      );
+      if (portrait) {
+        patient.photo = portrait.url;
+        patient.photoOperator = portrait.operator;
+      } else {
+        const legacy = normalizePatient(id, doc.data()!).photo;
+        if (legacy) patient.photo = legacy;
+      }
+    }
     rows.push({
-      patient: patientFields(id, doc.data()!, profile),
+      patient,
       latest: summary ? { ...summary, tab: undefined, waveforms: {} } : null,
     });
   }
   await logAccess(staff.uid, 'directory.read', 'registered_patients');
   return { rows, next: page.size === limit ? page.docs[page.size - 1].id : null };
+}
+
+export async function cachedDirectory(staff: Staff, after: string) {
+  const [dirVer, accessVer] = await Promise.all([
+    cacheVersion('directory'),
+    cacheVersion('access'),
+  ]);
+  const keyName = `dir:${dirVer}:${accessVer}:${staff.uid}:${staff.revision}:${after || 'root'}`;
+  const { value, hit } = await cachedJson(keyName, 12, () => directory(staff, after));
+  if (hit) await logAccess(staff.uid, 'directory.read', 'registered_patients');
+  return value;
 }
 function editableSite(staff: Staff, grants: Grant[], ctx: Awaited<ReturnType<typeof context>>) {
   const site = ctx.siteOf(null, ctx.raw.registration_site);
@@ -211,10 +250,25 @@ export async function portraitSite(staff: Staff, patient: string) {
   if (site === null) reject(403, 'scope', 'This record needs profile and image access at a confirmed site.');
   return site;
 }
-async function originals(patient: string) {
+export async function originals(patient: string) {
   const prefix = 'patients/' + patient + '/images/';
   const [files] = await bucket().getFiles({ prefix });
   return files.filter((f) => !f.name.slice(prefix.length).includes('/'));
+}
+export function latestPortrait(
+  patient: string,
+  files: Awaited<ReturnType<typeof originals>>,
+  permitted: (sessionId: string | null, siteId: unknown) => boolean = () => true,
+): PatientImage | null {
+  const portraits: PatientImage[] = [];
+  for (const file of files) {
+    const m = file.metadata.metadata ?? {},
+      info = mediaInfo(patient, file.name.split('/').at(-1)!, m, file.metadata.updated);
+    if (!info || info.kind !== 'portrait' || !permitted(info.sessionId, m.site_id)) continue;
+    portraits.push(info);
+  }
+  portraits.sort((a, b) => b.uploadedAt - a.uploadedAt);
+  return portraits[0] ?? null;
 }
 function mediaInfo(
   patient: string,
@@ -243,7 +297,12 @@ function mediaInfo(
     uploadedAt: Date.parse(String(updated)) || 0,
   };
 }
-export async function imageBytes(staff: Staff, patient: string, name: string) {
+export async function imageBytes(
+  staff: Staff,
+  patient: string,
+  name: string,
+  options: { webp?: boolean; width?: number } = {},
+) {
   key(name);
   const operator = staff.role === 'device_operator';
   const grants = operator ? [] : await clinicalGrants(staff, patient),
@@ -268,21 +327,39 @@ export async function imageBytes(staff: Staff, patient: string, name: string) {
     await logAccess(staff.uid, 'media.read', patient, 'denied');
     reject(404, 'missing', 'Image unavailable.');
   }
+  const sourceType = metadata.contentType || '';
   if (
-    !['image/jpeg', 'image/png', 'image/webp'].includes(metadata.contentType || '') ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(sourceType) ||
     Number(metadata.size) > 16 * 1024 * 1024
   )
     reject(415, 'invalid', 'Image format unavailable.');
   await logAccess(staff.uid, 'media.read', patient);
   const original = bucket().file(file.name, { generation: metadata.generation });
-  const body = Readable.toWeb(original.createReadStream()) as ReadableStream<Uint8Array>;
-  return new Response(body, {
+  const requestedWidth =
+    options.width && Number.isInteger(options.width) && options.width >= 32
+      ? Math.min(options.width, 2048)
+      : undefined;
+  const convertToWebp =
+    options.webp === true && (sourceType !== 'image/webp' || requestedWidth !== undefined);
+  const cacheKey = `media:${patient}:${name}:${metadata.generation ?? metadata.updated ?? '0'}:${convertToWebp ? 'webp' : 'orig'}:${requestedWidth ?? 'full'}`;
+  let contentType = convertToWebp ? 'image/webp' : sourceType;
+  const { bytes } = await cachedBytes(cacheKey, 600, async () => {
+    const [raw] = await original.download();
+    if (!convertToWebp) return raw;
+    try {
+      return await encodePatientWebp(raw, { width: requestedWidth });
+    } catch {
+      contentType = sourceType;
+      return raw;
+    }
+  });
+  return new Response(new Uint8Array(bytes), {
     headers: {
-      'Content-Type': metadata.contentType!,
+      'Content-Type': contentType,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      Vary: 'Cookie',
+      Vary: 'Cookie, Accept',
     },
   });
 }
@@ -386,6 +463,9 @@ export async function clinicalRecord(
   if (portrait) {
     profile.photo = portrait.url;
     profile.photoOperator = portrait.operator;
+  } else if (full || siteGrants.some((g) => g.sections.includes('profile') && g.sections.includes('images'))) {
+    const legacy = normalizePatient(patient, ctx.raw).photo;
+    if (legacy) profile.photo = legacy;
   }
   const changes = pr
     .flatMap((doc) => {
@@ -405,4 +485,21 @@ export async function clinicalRecord(
     canExport: true,
     canUploadPortrait: !operator && editableSite(staff, grants, ctx) !== null,
   };
+}
+
+export async function cachedClinicalRecord(
+  staff: Staff,
+  patient: string,
+  exporting = false,
+): Promise<RecordView> {
+  if (exporting) return clinicalRecord(staff, patient, true);
+  const id = key(patient);
+  const [patientVer, accessVer] = await Promise.all([
+    cacheVersion(`patient:${id}`),
+    cacheVersion('access'),
+  ]);
+  const keyName = `rec:${patientVer}:${accessVer}:${staff.uid}:${staff.revision}:${id}`;
+  const { value, hit } = await cachedJson(keyName, 12, () => clinicalRecord(staff, id, false));
+  if (hit) await logAccess(staff.uid, 'record.read', id);
+  return value;
 }

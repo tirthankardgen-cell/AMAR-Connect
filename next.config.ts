@@ -3,6 +3,14 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   devIndicators: { position: 'bottom-right' },
+  images: {
+    formats: ['image/webp'],
+    qualities: [75, 82, 85],
+    localPatterns: [
+      { pathname: '/**', search: '' },
+      { pathname: '/**', search: '?v=20261224' },
+    ],
+  },
   async headers() {
     return [
       {

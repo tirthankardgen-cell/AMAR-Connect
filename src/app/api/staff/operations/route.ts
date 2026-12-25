@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { handle, json, jsonBody, sameOrigin, session } from '@/server/http';
-import { attach, operations, saveIntake } from '@/server/operations';
+import { attach, cachedOperations, saveIntake } from '@/server/operations';
 import { intakeRoles, reject } from '@/lib/staff';
 export function GET(req: NextRequest) {
-  return handle(async () => json(await operations(await session(req, intakeRoles))));
+  return handle(async () => json(await cachedOperations(await session(req, intakeRoles))));
 }
 export function POST(req: NextRequest) {
   return handle(async () => {

@@ -15,7 +15,7 @@ export function PublicSite({ children, loginPage = false, current }: { children:
       </a>
       <header className="public-header">
         <Link href="/" className="public-brand" aria-label="AMAR Connect home">
-          <Image src="/amar-wordmark.png" width={576} height={119} alt="AMAR" unoptimized />
+          <Image src="/amar-wordmark.png" width={576} height={119} loading="lazy" alt="AMAR" />
           <span>Connect</span>
         </Link>
         {loginPage ? (
@@ -66,10 +66,11 @@ export function PublicHome() {
         <figure className="station-preview">
           <div>
             <Image
-              priority
+              loading="lazy"
               src="/screening-station.png"
               width={1024}
               height={600}
+              sizes="(max-width: 760px) 100vw, 560px"
               alt="AMAR touchscreen home with Start Screening, Patient Records and Device & Settings"
             />
           </div>

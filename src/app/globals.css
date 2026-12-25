@@ -91,6 +91,8 @@ small { font-size: 12px }
 .identity strong,.identity small,.event-id,.facts dd,.metadata,.entry-heading,.visit-header small,.section-empty { overflow-wrap: anywhere }
 .identity small,.capture small,.visit-header small,.measurement-table small,.speech-line small,.care-entry small { display: block; color: var(--muted); font-size: 11px }
 .avatar,.visit-icon,.registration-icon,.empty-symbol { display: grid; place-items: center; color: var(--teal); background: var(--tint); flex: none; border-radius: 11px; width: 42px; height: 42px; font-weight: 700 }
+.avatar-photo { overflow: hidden; padding: 0; border-radius: 50% }
+.avatar-photo img { width: 100%; height: 100%; object-fit: cover; display: block }
 .row-meta,.row-time { font-size: 12px; color: var(--muted) }
 .status-pill { display: inline-flex; width: fit-content; align-items: center; gap: 5px; color: var(--muted); background: var(--subtle); padding: 3px 9px; border-radius: 30px; font-size: 11px; font-weight: 650 }
 .status-pill.sample,.status-pill.recorded,.status-pill.monitoring { background: var(--tint); color: var(--teal) }
@@ -584,7 +586,7 @@ small { font-size: 12px }
 .directory .searchbox { background: #f8fbfb }
 .directory-tools .icon-button, .view-switch { min-height: 40px }
 .patient-row-wrap .identity small,.patient-tile .identity small { font-family: ui-monospace,Consolas,monospace; margin-top: 3px }
-.patient-row .avatar,.patient-tile .avatar { border-radius: 50% }
+.patient-row .avatar,.patient-tile .avatar,.recent .avatar,.staff-row .avatar { border-radius: 50% }
 .patient-row-wrap:nth-child(3n+2) .avatar,.patient-tile-wrap:nth-child(3n+2) .avatar { color: #405978; background: #e8eff8 }
 .patient-row-wrap:nth-child(3n) .avatar,.patient-tile-wrap:nth-child(3n) .avatar { color: #654b39; background: #f7efe5 }
 .directory-count { padding-block: 14px }

@@ -76,10 +76,49 @@ export function friendly(error: unknown) {
   return error instanceof Error ? error.message : 'Please try again.';
 }
 
+async function convertUploadToWebp(file: File): Promise<File> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxDim = 2048;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    if (file.type === 'image/webp' && scale === 1) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    const webpBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/webp', 0.84),
+    );
+    if (!webpBlob || !webpBlob.size || webpBlob.type !== 'image/webp') return file;
+    if (webpBlob.size > 8 * 1024 * 1024) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'patient-image';
+    return new File([webpBlob], baseName + '.webp', {
+      type: 'image/webp',
+      lastModified: file.lastModified,
+    });
+  } catch {
+    return file;
+  }
+}
+
 export async function uploadPatientImage(url: string, method: 'PATCH' | 'POST', fields: FormData) {
-  const file = fields.get('file');
-  if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024)
+  const rawFile = fields.get('file');
+  if (!(rawFile instanceof File) || !rawFile.size || rawFile.size > 8 * 1024 * 1024)
     throw Error('Choose an image up to 8 MiB.');
+  const file = await convertUploadToWebp(rawFile);
+  fields.set('file', file, file.name);
   async function uploadPart() {
     const response = await staffFetch(url, {
       method,
@@ -90,7 +129,7 @@ export async function uploadPatientImage(url: string, method: 'PATCH' | 'POST', 
   }
   if (file.size <= 4 * 1024 * 1024) await uploadPart();
   else {
-    // Each request fits the hosting provider's body limit. Keep the full original in Storage.
+    // Each request fits the hosting provider's body limit. Keep the full image in Storage.
     const half = Math.ceil(file.size / 2);
     fields.set('size', String(file.size));
     fields.set('part', 'first');

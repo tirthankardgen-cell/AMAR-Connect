@@ -362,7 +362,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
                   <span>or</span>
                 </div>
                 <button type="submit" value="google" formNoValidate className="button google-sign-in">
-                  <Image src="/google-g.png" alt="" width={18} height={18} />
+                  <Image src="/google-g.png" alt="" width={18} height={18} loading="lazy" />
                   Continue with Google
                 </button>
               </>

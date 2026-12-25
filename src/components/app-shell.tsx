@@ -92,14 +92,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           {menu ? <X size={18} /> : <Menu size={18} />} Menu
         </button>
         <span className="mobile-portal">
-          <Image src="/favicon.png?v=20261224" width={26} height={26} alt="" unoptimized />
+          <Image src="/favicon.png?v=20261224" width={26} height={26} loading="lazy" alt="" />
           {portal}
         </span>
       </header>
       {menu && <button className="scrim" aria-label="Close navigation" onClick={close} />}
       <aside id="sidebar" className={'sidebar' + (menu ? ' open' : '')}>
         <Link className="brand" href={preview ? '/' : '/dashboard'} onNavigate={close}>
-          <Image src="/app-icon-192.png?v=20261224" width={38} height={38} alt="" unoptimized />
+          <Image src="/app-icon-192.png?v=20261224" width={38} height={38} loading="lazy" alt="" />
           {portal}
         </Link>
         <nav aria-label={patientPage ? 'Patient record' : 'Workspace'}>

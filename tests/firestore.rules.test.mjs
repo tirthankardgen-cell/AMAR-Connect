@@ -478,6 +478,12 @@ test('editing a profile adds a consented portrait without creating a visit', asy
   const updated = await clinicalRecord(doctor, patient);
   assert.ok(updated.report.patient.photo.endsWith(form.get('requestId')));
   assert.equal(updated.report.patient.photoOperator, doctor.name);
+  const dirEntry = await directoryEntry(doctor, patient);
+  assert.equal(dirEntry.patient.photo, updated.report.patient.photo);
+  const savedPortrait = bucket().file('patients/' + patient + '/images/' + form.get('requestId'));
+  assert.equal((await savedPortrait.getMetadata())[0].contentType, 'image/webp');
+  const webpResp = await imageBytes(doctor, patient, form.get('requestId'), { webp: true, width: 96 });
+  assert.equal(webpResp.headers.get('content-type'), 'image/webp');
   form.set('requestId', randomUUID());
   await attach(doctor, form);
   const replaced = await clinicalRecord(doctor, patient);
@@ -578,6 +584,7 @@ test('doctors, clinical experts, centre users and administrators can all downloa
   const overview = await operations(admin);
   assert.ok(overview.sites.some((s) => s.id === siteA) && overview.sites.some((s) => s.id === siteB));
   assert.ok(overview.patients.some((p) => p.id === gwId && p.sites.includes(siteA)));
+  assert.ok(overview.patients.some((p) => p.id === first.id && p.photo?.endsWith(portrait.get('requestId'))));
   assert.ok(overview.devices.length >= 1);
 
   await saveIntake(admin, {

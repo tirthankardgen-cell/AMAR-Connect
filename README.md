@@ -6,7 +6,7 @@ The website bundles its artwork. From this checkout, `node scripts/generate-bran
 
 Visitors can explore a fictional directory at `/demo`. Staff sign in through **Clinical**, **Centre** or **Admin**. **Overview** shows the actions for the current role. Clinicians see recent measurements there and can open **Patient directory** to search and filter the full list.
 
-Each patient has a **Patient profile**, **Latest readings**, **Visit history** and searchable **Transcripts**. Visit history groups measurements, waveforms, transcripts, care decisions and images by monitoring session. The directory, every patient view and **Intake & devices** offer a patient PDF with charts and a machine-readable attachment. The server checks record authorization and logs the release before each download. [Patient history and Firestore contract](docs/PATIENT_HISTORY.md)
+Each patient has a **Patient profile**, **Latest readings**, **Visit history** and searchable **Transcripts**. Patient portraits appear in the **Patient directory**, **Recent measurements**, **Intake & devices** list and record header, with lazy-loaded WebP image delivery, debounced search inputs and versioned Redis caching (falling back cleanly to bounded in-memory caching when Redis is unset). Visit history groups measurements, waveforms, transcripts, care decisions and images by monitoring session. The directory, every patient view and **Intake & devices** offer a patient PDF with charts and a machine-readable attachment. The server checks record authorization and logs the release before each download. [Patient history and Firestore contract](docs/PATIENT_HISTORY.md)
 
 In the complete AMAR workspace, the
 [master project plan](../docs/planning/AMAR_MASTER_PROJECT_DOCUMENT_v2.md) governs the

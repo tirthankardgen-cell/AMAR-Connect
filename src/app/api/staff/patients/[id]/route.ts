@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { attach } from '@/server/operations';
 import { reject, reviewRoles, roles } from '@/lib/staff';
-import { clinicalRecord } from '@/server/clinical';
+import { cachedClinicalRecord, clinicalRecord } from '@/server/clinical';
 import { deletePatient, editPatient } from '@/server/patients';
 import { handle, jsonBody, json, recordJson, sameOrigin, session } from '@/server/http';
 type Context = { params: Promise<{ id: string }> };
 export function GET(req: NextRequest, { params }: Context) {
   return handle(async () =>
-    recordJson(await clinicalRecord(await session(req, reviewRoles), (await params).id)),
+    recordJson(await cachedClinicalRecord(await session(req, reviewRoles), (await params).id)),
   );
 }
 export function POST(req: NextRequest, { params }: Context) {

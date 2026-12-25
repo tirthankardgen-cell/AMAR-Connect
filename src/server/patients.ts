@@ -1,5 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { bucket, db } from './firebase.ts';
+import { invalidatePatientCache } from './redis.ts';
 import { audit, logAccess } from './staff.ts';
 import { field, key, reject, type Staff } from '../lib/staff.ts';
 import { normalizePatient } from '../lib/model.ts';
@@ -39,7 +40,7 @@ export async function editPatient(
   }
   const ref = db().collection('patients').doc(id),
     change = ref.collection('profile_changes').doc();
-  return db().runTransaction(async (tx) => {
+  const result = await db().runTransaction(async (tx) => {
     const saved = await tx.get(ref);
     if (!saved.exists) reject(404, 'missing', 'This patient record is unavailable.');
     const current = normalizePatient(id, saved.data()!),
@@ -74,7 +75,7 @@ export async function editPatient(
     if (edit.conflict)
       reject(409, 'conflict', 'This field was edited by another staff member. Reload the patient.');
     const { patch, fields } = edit;
-    if (!fields.length) return { id };
+    if (!fields.length) return { id, changed: false };
     tx.update(ref, {
       ...patch,
       'profile_edits.edited_by': staff.name,
@@ -91,8 +92,10 @@ export async function editPatient(
       edited_at: FieldValue.serverTimestamp(),
     });
     audit(tx, staff.uid, 'patient.edit', id);
-    return { id };
+    return { id, changed: true };
   });
+  if (result.changed) await invalidatePatientCache(id);
+  return { id };
 }
 async function clearCollection(collection: FirebaseFirestore.CollectionReference) {
   for (;;) {
@@ -132,5 +135,6 @@ export async function deletePatient(staff: Staff, patient: string) {
   const [files] = await bucket().getFiles({ prefix: 'patients/' + id + '/' });
   await Promise.all(files.map((file) => file.delete().catch(() => undefined)));
   await ref.delete();
+  await invalidatePatientCache(id);
   return { deleted: true };
 }

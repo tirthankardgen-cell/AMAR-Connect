@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FieldValue, type Transaction, type WriteBatch } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { db, staffAuth } from './firebase.ts';
+import { invalidateAccessCache } from './redis.ts';
 import {
   doctorProfile,
   needsPhone,
@@ -388,6 +389,7 @@ export async function changeStaff(actor: Staff, input: Record<string, unknown>, 
     tx.update(ref, { ...patch, revision: saved.revision + 1, updatedAt: FieldValue.serverTimestamp() });
     audit(tx, actor.uid, action, uid);
   });
+  await invalidateAccessCache();
 }
 export async function listStaff() {
   const [members, pending] = await Promise.all([
