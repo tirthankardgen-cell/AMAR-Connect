@@ -112,7 +112,7 @@ async function context(patient: string, staffGrants: Grant[]) {
 function patientFields(id: string, raw: DocumentData, detail: boolean): Patient {
   const p = normalizePatient(id, raw);
   if (!detail)
-    return { ...normalizePatient(id, { name: p.name, patient_id: id }), displayId: p.displayId };
+    return { ...normalizePatient(id, { name: p.name, patient_id: id, device_id: p.deviceId ?? undefined }), displayId: p.displayId };
   return { ...p, photo: null };
 }
 export async function directory(staff: Staff, after: string) {

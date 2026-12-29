@@ -25,7 +25,7 @@ function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: R
   return <div className={grid ? 'patient-tile-wrap' : 'patient-row-wrap'}>
     <Link ref={ref} href={href('/patients/' + encodeURIComponent(patient.id))} prefetch={false} className={grid ? 'patient-tile' : 'patient-row'} aria-label={'Open ' + patient.name + ', ' + patient.id}>
       <div className="identity"><PatientAvatar name={patient.name} photo={patient.photo} size={42}/><div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div></div>
-      <span className="row-meta">{patient.age === null ? 'Age unrecorded' : patient.age + ' years'} · {patient.sex}</span>
+      <span className="row-meta">{patient.age === null ? 'Age unrecorded' : patient.age + ' years'} · {patient.sex}{patient.deviceId ? ' · ' + patient.deviceId : ''}</span>
       <span className="row-time">{measured ? dateLabel(latest?.capturedAt) : 'No measurement'}</span>
       <StatusPill status={state}/>
     </Link>
@@ -70,7 +70,7 @@ export function PatientDirectory() {
   const [search, setSearch] = useState(''), [sex, setSex] = useState('all'), [age, setAge] = useState('all');
   const debouncedSearch = useDebouncedValue(search, 240);
   const [measurement, setMeasurement] = useState('all'), [sort, setSort] = useState('name'), [grid, setGrid] = useState(false);
-  const candidates = rows.map(row => row.patient).filter(p => (p.name + ' ' + p.id + ' ' + (p.displayId ?? '')).toLowerCase().includes(debouncedSearch.trim().toLowerCase())
+  const candidates = rows.map(row => row.patient).filter(p => (p.name + ' ' + p.id + ' ' + (p.displayId ?? '') + ' ' + (p.deviceId ?? '')).toLowerCase().includes(debouncedSearch.trim().toLowerCase())
     && (sex === 'all' || p.sex === sex) && (age === 'all' || (p.age === null ? age === 'unknown'
       : (p.age < 18 ? '0–17' : p.age < 36 ? '18–35' : p.age < 60 ? '36–59' : '60+') === age)))
     .sort((a,b) => sort === 'newest' ? (b.registeredAt ?? 0) - (a.registeredAt ?? 0) || a.id.localeCompare(b.id) : a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -82,7 +82,7 @@ export function PatientDirectory() {
       <p>Open a record to review visits, readings and transcripts.</p></div>
       {source.data && <span className="directory-total">{rows.length} {rows.length === 1 ? 'patient' : 'patients'}</span>}</div>
     <section className="surface directory" aria-label="Patient records">
-      <div className="directory-tools"><div className="searchbox"><Search size={18}/><input type="search" aria-label="Search by patient name or ID" placeholder="Search by patient name or ID" value={search} onChange={e => setSearch(e.target.value)}/></div>
+      <div className="directory-tools"><div className="searchbox"><Search size={18}/><input type="search" aria-label="Search by patient name, ID or device" placeholder="Search by patient name, ID or device" value={search} onChange={e => setSearch(e.target.value)}/></div>
         <select className="select" aria-label="Sort patients" value={sort} onChange={e => setSort(e.target.value)}><option value="name">Name A–Z</option><option value="newest">Recently registered</option></select>
         <div className="view-switch"><button aria-label="List view" aria-pressed={!grid} onClick={() => setGrid(false)}><List size={16}/></button><button aria-label="Grid view" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid size={16}/></button></div>
         <button className="icon-button" aria-label="Refresh patient records" onClick={refresh}><RefreshCw size={16}/></button></div>
