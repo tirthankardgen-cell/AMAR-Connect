@@ -14,12 +14,26 @@ export const previewPatients: Patient[] = names.map((name, i) => ({
 }));
 function makeWave(kind: 'pulse' | 'ecg') {
   const count = kind === 'ecg' ? 1000 : 200;
+  // Slight deterministic beat-to-beat variation keeps the fictional trace and
+  // short-term variability examples realistic; no clinical meaning is implied.
+  const intervals = [.78, .82, .79, .84, .76, .81, .80, .83, .77, .80, .82, .78, .81];
+  const beats = [-8.6];
+  for (let i = 0; beats[beats.length - 1] < 0.2; i++) beats.push(beats[beats.length - 1] + intervals[i % intervals.length]);
   const pairs = Array.from({ length: count }, (_, i) => {
-    const t = -8000+i*8000/(count-1), phase = ((t+8000)/800)%1;
-    const value = kind === 'pulse'
-      ? Math.sin(phase*2*Math.PI) + .22*Math.sin(phase*4*Math.PI)
-      : .1*Math.sin(phase*2*Math.PI) + 1.3*Math.exp(-(((phase-.35)/.018)**2))
-        -.28*Math.exp(-(((phase-.39)/.025)**2))+.2*Math.exp(-(((phase-.65)/.08)**2));
+    const t = -8000 + i * 8000 / (count - 1);
+    let value = 0;
+    if (kind === 'pulse') {
+      const beat = [...beats].reverse().find(beatTime => t / 1000 >= beatTime);
+      const phase = beat === undefined ? 0 : (t / 1000 - beat) / .8;
+      if (phase >= 0 && phase <= 1) value = Math.sin(phase * 2 * Math.PI) + .22 * Math.sin(phase * 4 * Math.PI);
+    } else {
+      for (const beat of beats) {
+        const d = t / 1000 - beat;
+        if (Math.abs(d) > .35) continue;
+        value += 1.3 * Math.exp(-((d / .014) ** 2)) - .28 * Math.exp(-(((d - .03) / .025) ** 2))
+          + .2 * Math.exp(-(((d - .24) / .08) ** 2));
+      }
+    }
     return [t, value];
   });
   return { times: pairs.map(pair => pair[0]), values: pairs.map(pair => pair[1]),

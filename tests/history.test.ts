@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePatient, normalizeReading, normalizeTranscript } from '../src/lib/model.ts';
-import { buildVisits, captureLocation, deriveVitals, derivedVitalRows, measurementRows, normalizeCare, normalizeSession, hasMeasurements, reportForScope } from '../src/lib/patient-history.ts';
+import { buildVisits, captureLocation, deriveVitals, derivedVitalRows, measurementRows, normalizeCare, normalizeSession, hasMeasurements, reportForScope, storedDerivedVitals, stressFromVariability } from '../src/lib/patient-history.ts';
 import { hasTranscriptText, recordTitle, visitTitle } from '../src/lib/patient-history.ts';
 import { previewCare, previewHistory, previewPatients, previewReading, previewSessions, previewTranscripts } from '../src/lib/preview.ts';
 import { traceGeometry } from '../src/lib/trace.ts';
@@ -171,5 +171,108 @@ test('report scope keeps only the newest visit for the latest report and all vis
   assert.equal(latest.visits[0].id, visits[0].id);
   assert.deepEqual(latest.profileChanges, []);
   assert.deepEqual(latest.pastPortraits, []);
-  assert.equal(derivedVitalRows(previewReading('DEMO-001')!, 32).length, 2);
+  const rows = derivedVitalRows(previewReading('DEMO-001')!, 32);
+  assert.deepEqual(rows.map(row => row.key), ['bmi', 'bsa', 'hrv_rmssd', 'hrv_sdnn', 'stress']);
+});
+test('short-term HRV and screening stress are derived from the same capture ECG waveform', () => {
+  const r = previewReading('DEMO-001')!;
+  const derived = deriveVitals(r, 32);
+  assert.equal(derived.hrv?.source, 'ecg');
+  assert.equal(derived.hrv?.intervals, 9);
+  assert.equal(derived.hrv?.fromStored, false);
+  assert.ok(Math.abs(derived.hrv!.rmssdMs - 47) < 2, String(derived.hrv?.rmssdMs));
+  assert.ok(Math.abs(derived.hrv!.sdnnMs - 25) < 2, String(derived.hrv?.sdnnMs));
+  assert.equal(derived.hrv?.stressScore, 33);
+  assert.equal(derived.hrv?.stressCategory, 'Low');
+  assert.ok(Math.abs((derived.hrv?.meanRateBpm ?? 0) - 74) < 2);
+  const rows = derivedVitalRows(r, 32);
+  const rmssd = rows.find(row => row.key === 'hrv_rmssd')!;
+  const sdnn = rows.find(row => row.key === 'hrv_sdnn')!;
+  const stress = rows.find(row => row.key === 'stress')!;
+  assert.match(rmssd.note, /8 s ECG beat-to-beat · 9 RR intervals · screening only/);
+  assert.match(sdnn.note, /not a clinical HRV report/);
+  assert.match(stress.note, /Low · relative ECG variability heuristic · not a diagnosis/);
+  assert.equal(stress.value, '33');
+  // No synthetic trace is silently turned into a clinical HRV report when stale.
+  const stale = derivedVitalRows(r, 32, { weight: false, height: false, ecg: false, pulse: false });
+  assert.deepEqual(stale, []);
+});
+test('optical pulse waveform provides a labelled fallback source when ECG is unavailable', () => {
+  const r = previewReading('DEMO-002')!;
+  const pulseOnly = { ...r, waveforms: { pulse: r.waveforms.pulse } };
+  const derived = deriveVitals(pulseOnly, 28);
+  assert.equal(derived.hrv?.source, 'pulse');
+  assert.ok((derived.hrv?.intervals ?? 0) >= 5);
+  const rows = derivedVitalRows(pulseOnly, 28);
+  const rmssd = rows.find(row => row.key === 'hrv_rmssd')!;
+  const stress = rows.find(row => row.key === 'stress')!;
+  assert.match(rmssd.note, /8 s optical pulse beat-to-beat · \d+ pulse intervals · screening only/);
+  assert.match(stress.note, /relative pulse variability heuristic/);
+});
+test('waveform HRV rejects low signal quality, regular high-rate traces and missing samples', () => {
+  const r = previewReading('DEMO-001')!;
+  const lowQuality = { ...r, sensors: { ...r.sensors, ecg: { ...r.sensors.ecg!, values: { ...r.sensors.ecg!.values, quality_percent: 20 } } }, waveforms: { ecg: r.waveforms.ecg } };
+  assert.equal(deriveVitals(lowQuality, 32).hrv, null);
+  const noisy = Array.from({ length: 1000 }, (_, i) => [-8000 + i * 8, Math.sin(i / 90) * 0.001]);
+  const fast = { ...r, sensors: { ecg: { status: 'Test', ageSeconds: 0, values: {} } }, waveforms: {
+    ecg: { times: noisy.map(pair => pair[0]), values: noisy.map(pair => pair[1]), unit: 'mV', clear: false },
+  } };
+  assert.equal(deriveVitals(fast, 32).hrv, null);
+  const empty = { ...r, sensors: { ecg: { status: 'Test', ageSeconds: 0, values: {} } }, waveforms: {} };
+  assert.equal(deriveVitals(empty, 32).hrv, null);
+  const loaded = normalizeReading('a', 'loaded', {
+    timestamp: 1000,
+    module3: { weight: { value: 70, unit: 'kg', status: 'ready' }, height: { value: 1700, unit: 'mm', status: 'ready' } },
+    derived_vitals: {
+      schema_version: 1, formula_version: 1, bmi_kg_m2: 14.2, bsa_m2: 1.75,
+      hrv_rmssd_ms: 41.3, hrv_sdnn_ms: 28.4, hrv_mean_rate_bpm: 72.5,
+      hrv_source: 'ecg', hrv_intervals: 8, stress_score: 46, stress_category: 'Moderate', hrv_window_seconds: 8,
+    },
+  })!;
+  const stored = deriveVitals(loaded, 30);
+  assert.equal(stored.weightKg, 70);
+  assert.ok(Math.abs(stored.bmi! - 24.22) < 0.01, 'raw same-capture inputs take precedence over stored BMI');
+  assert.equal(stored.hrv?.fromStored, true);
+  assert.equal(stored.hrv?.stressScore, 46);
+  assert.equal(stored.hrv?.stressCategory, 'Moderate');
+  const notes = derivedVitalRows(loaded, 30);
+  assert.match(notes.find(row => row.key === 'hrv_rmssd')!.note, /stored derived · screening only/);
+  assert.match(notes.find(row => row.key === 'stress')!.note, /stored derived · not a diagnosis/);
+  assert.equal(deriveVitals(loaded, 30, { ecg: false }).hrv, null, 'a stale stored source is not shown as fresh');
+  assert.equal(derivedVitalRows(loaded, 30, { ecg: false }).find(row => row.key === 'stress'), undefined);
+});
+test('stored derived_vitals rejects out-of-range values and can supply BMI/BSA when raw inputs are absent', () => {
+  const invalid = normalizeReading('a', 'bad', {
+    derived_vitals: { bmi_kg_m2: 900, bsa_m2: -1, hrv_rmssd_ms: 5000, hrv_sdnn_ms: 40, hrv_source: 'ecg', hrv_intervals: 2, stress_score: 130 },
+  })!;
+  assert.deepEqual(invalid.derivedVitals, { hrv_sdnn_ms: 40, hrv_source: 'ecg' });
+  assert.equal(deriveVitals(invalid, 30).hrv, null);
+  const storedOnly = normalizeReading('a', 'stored', {
+    derived_vitals: { bmi_kg_m2: 22.4, bsa_m2: 1.76, hrv_rmssd_ms: 36, hrv_sdnn_ms: 31, hrv_mean_rate_bpm: 71, hrv_source: 'pulse', hrv_intervals: 7, stress_score: 58, stress_category: 'Moderate', hrv_window_seconds: 8 },
+  })!;
+  const derived = deriveVitals(storedOnly, 34);
+  assert.equal(derived.bmi, 22.4);
+  assert.equal(derived.bsaM2, 1.76);
+  assert.equal(derived.hrv?.source, 'pulse');
+  assert.equal(derived.hrv?.fromStored, true);
+  assert.equal(derived.hrv?.stressCategory, 'Moderate');
+  assert.equal(derivedVitalRows(storedOnly, 34, { weight: false, height: false }).length, 3);
+  assert.equal(storedDerivedVitals(previewReading('DEMO-001')!)?.hrv_source, 'ecg');
+});
+test('stress heuristic maps relative variability monotonically to labelled screening bands', () => {
+  assert.equal(stressFromVariability(0, 800)?.score, 100);
+  assert.equal(stressFromVariability(0, 800)?.category, 'High');
+  assert.equal(stressFromVariability(64, 800)?.score, 0);
+  assert.equal(stressFromVariability(64, 800)?.category, 'Low');
+  assert.equal(stressFromVariability(38, 800)?.score, 50);
+  assert.equal(stressFromVariability(38, 800)?.category, 'Moderate');
+  assert.equal(stressFromVariability(-1, 800), null);
+  assert.equal(stressFromVariability(40, 0), null);
+  const stored = storedDerivedVitals(previewReading('DEMO-001')!)!;
+  assert.equal(stored.schema_version, 1);
+  assert.equal(stored.formula_version, 1);
+  assert.equal(stored.hrv_source, 'ecg');
+  assert.equal(stored.stress_score, 33);
+  assert.equal(stored.bmi_kg_m2, 23.53);
+  assert.equal(stored.bsa_m2, 1.79);
 });

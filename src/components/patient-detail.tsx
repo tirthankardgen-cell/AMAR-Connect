@@ -153,7 +153,10 @@ function TranscriptIndex({ visits, historyHref }: { visits: Visit[]; historyHref
 function LatestCapture({ r, age, historical, historyHref }: { r: Reading; age: number | null; historical: boolean; historyHref: string }) {
   const now = useCaptureClock(r.capturedAt, !historical && r.recordingMode !== 'submitted_snapshot');
   const state = monitoringState(r, now), frozen = historical || state === 'recorded';
-  const derived = frozen || (sensorFresh(r, 'weight', now) && sensorFresh(r, 'height', now)) ? derivedVitalRows(r, age) : [];
+  const derived = derivedVitalRows(r, age, frozen ? undefined : {
+    weight: sensorFresh(r, 'weight', now), height: sensorFresh(r, 'height', now),
+    ecg: sensorFresh(r, 'ecg', now), pulse: sensorFresh(r, 'pulse', now),
+  });
   const cards: [string, string, string, string][] = [
     ['Optical heart rate','pulse','heart_rate_bpm','bpm'], ['Estimated SpO₂','pulse','spo2_percent','%'],
     ['Body temperature','mlx','object_c','°F'], ['ECG-derived heart rate','ecg','heart_rate_bpm','bpm'],

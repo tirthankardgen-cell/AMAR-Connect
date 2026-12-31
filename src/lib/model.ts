@@ -8,6 +8,13 @@ export type Patient = {
   createdBy?: string | null; editedBy?: string | null; editedAt?: number | null; photoOperator?: string | null;
   bed: string | null; clinician: string | null; contact: string | null; mobile?: string | null; photo?: string | null; notes: string | null;
 };
+export type StoredDerivedVitals = {
+  schema_version?: number; formula_version?: number;
+  bmi_kg_m2?: number | null; bsa_m2?: number | null;
+  hrv_rmssd_ms?: number | null; hrv_sdnn_ms?: number | null; hrv_mean_rate_bpm?: number | null;
+  hrv_source?: 'ecg' | 'pulse' | null; hrv_intervals?: number | null; hrv_window_seconds?: number | null;
+  stress_score?: number | null; stress_category?: string | null;
+};
 export type Reading = {
   id: string; patientId: string; sessionId: string | null; deviceId: string | null;
   capturedAt: number | null; receivedAt: number | null; uploadedAt: number | null;
@@ -17,6 +24,7 @@ export type Reading = {
   waveforms: Partial<Record<'pulse' | 'ecg', Waveform>>;
   recordingMode?: string;
   operator?: string | null;
+  derivedVitals?: StoredDerivedVitals;
 };
 export type Transcript = {
   id: string; patientId: string; sessionId: string | null; startedAt: number | null;
@@ -103,12 +111,47 @@ export function normalizeReading(patientId: string, id: string, data: unknown): 
       status: text(raw.status) ?? undefined, clear: raw.clear === true || (name === 'ecg' && item.ecg_enabled === false) };
   }
   const tab = record(item.module2);
+  const stored = normalizeStoredDerived(record(item.derived_vitals));
   return { id, patientId, sessionId: text(item.monitoring_session_id), deviceId: text(item.device_id ?? item.sender_id),
     capturedAt: timestamp(item.captured_at ?? item.timestamp), receivedAt: timestamp(item.received_at),
     uploadedAt: timestamp(item.uploaded_at), sensors, units, sequence: finite(item.sequence), radioSession: text(item.session_id),
     ecgEnabled: typeof item.ecg_enabled === 'boolean' ? item.ecg_enabled : null, submissionId: text(item.reading_id),
     tab: text(tab.kind) ? { kind: String(tab.kind), text: text(record(tab.data).text) } : undefined,
-    waveforms: waves, recordingMode: text(item.recording_mode) ?? undefined, operator: text(item.operator) ?? text(item.operator_name) };
+    waveforms: waves, recordingMode: text(item.recording_mode) ?? undefined, operator: text(item.operator) ?? text(item.operator_name),
+    ...(stored ? { derivedVitals: stored } : {}) };
+}
+
+function normalizeStoredDerived(raw: Record<string, unknown>): StoredDerivedVitals | null {
+  const stored: StoredDerivedVitals = {};
+  const numberIn = (key: keyof StoredDerivedVitals, min: number, max: number) => {
+    const value = finite(raw[key]);
+    if (value !== null && value >= min && value <= max) return value;
+    return null;
+  };
+  const bmi = numberIn('bmi_kg_m2', 0.01, 500);
+  if (bmi !== null) stored.bmi_kg_m2 = bmi;
+  const bsa = numberIn('bsa_m2', 0.01, 10);
+  if (bsa !== null) stored.bsa_m2 = bsa;
+  const rmssd = numberIn('hrv_rmssd_ms', 0, 1000);
+  if (rmssd !== null) stored.hrv_rmssd_ms = rmssd;
+  const sdnn = numberIn('hrv_sdnn_ms', 0, 1000);
+  if (sdnn !== null) stored.hrv_sdnn_ms = sdnn;
+  const meanRate = numberIn('hrv_mean_rate_bpm', 40, 220);
+  if (meanRate !== null) stored.hrv_mean_rate_bpm = meanRate;
+  if (raw.hrv_source === 'ecg' || raw.hrv_source === 'pulse') stored.hrv_source = raw.hrv_source;
+  const intervals = numberIn('hrv_intervals', 5, 100);
+  if (intervals !== null) stored.hrv_intervals = Math.round(intervals);
+  const stress = numberIn('stress_score', 0, 100);
+  if (stress !== null) stored.stress_score = stress;
+  const category = text(raw.stress_category);
+  if (category) stored.stress_category = category.slice(0, 20);
+  const schema = numberIn('schema_version', 1, 1000);
+  if (schema !== null) stored.schema_version = schema;
+  const formula = numberIn('formula_version', 1, 1000);
+  if (formula !== null) stored.formula_version = formula;
+  const window = numberIn('hrv_window_seconds', 1, 60);
+  if (window !== null) stored.hrv_window_seconds = window;
+  return Object.keys(stored).length ? stored : null;
 }
 
 function scalarValues(raw: Record<string, unknown>): Values {

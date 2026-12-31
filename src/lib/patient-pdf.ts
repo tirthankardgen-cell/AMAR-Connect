@@ -161,7 +161,7 @@ export async function downloadReport(report: PatientReport, scope: ReportScope =
         body: [[...['Derived calculation','Value','Basis'].map(s => ({ text: s, style: 'th', fillColor: '#e1f5f2' }))],
           ...derived.map(row => [paragraph(row.label), paragraph(row.value + ' ' + row.unit), paragraph(row.note)])] },
         layout: { ...tableLayout, paddingTop: () => 2, paddingBottom: () => 2 } },
-        paragraph('Derived values use this capture’s height and weight for clinician review. Adult BMI categories are a WHO reference, not a diagnosis.', 'meta'));
+        paragraph('Derived values use this capture’s own height/weight and 8-second waveform samples for clinician review. Short-term HRV and the screening stress level are not clinical HRV reports or diagnoses; adult BMI categories are a WHO reference, not a diagnosis.', 'meta'));
       const plots: Content[] = [];
       for (const kind of ['ecg','pulse'] as const) {
         const wave = r.waveforms[kind];
