@@ -25,6 +25,8 @@ export function googleErrorMessage(code: string, emailAlready = 'Email already r
     'auth/too-many-requests': 'Too many attempts. Try again shortly.',
     'auth/operation-not-allowed': 'Sign-in provider unavailable. Contact your administrator.',
     'auth/web-storage-unsupported': 'This browser blocks the storage required for sign-in. Open the site in a standard browser.',
+    'auth/redirect-failed': 'Google sign-in did not complete in this browser. Allow popups for this site and try again.',
+    'auth/timeout': 'Google sign-in timed out. Close any open Google sign-in windows and try again.',
   };
   return messages[code] || 'Could not complete sign-in. Please try again.';
 }

@@ -2,7 +2,7 @@
 
 ## Prototype team setup
 
-1. Choose **Clinical** or **Centre**. Sign in with Google or a verified work email. **Continue with Google** opens a popup and falls back to a full-page redirect when the popup is blocked or unavailable (including browsers reporting `window.open is not a function`); the redirect result is consumed once on return. **Create account** sends an email verification link for a new password account.
+1. Choose **Clinical** or **Centre**. Sign in with Google or a verified work email. **Continue with Google** opens a popup; when a browser or webview does not provide `window.open`, it opens the same popup through an anchor link that preserves the opener so the Firebase helper can return the selected account. It falls back to a full-page redirect only when the popup is otherwise blocked or unsupported; the redirect result is consumed once on return and a missing result shows a readable error instead of silently returning to sign-in. **Create account** sends an email verification link for a new password account.
 2. Confirm your name, choose **Doctor**, **Clinical expert** or **Centre user**, then choose **Send request**. Pending staff can see their status and account only. They cannot request administrator privileges.
 3. In **AMAR Command → Team & access → Team**, review **Access requests**. Choose the clinic or camp and select **Approve**, or select **Decline** to disable the request. A single site is preselected. When no site exists, enter its name here. The pending workspace updates on focus or within 30 seconds while visible.
 

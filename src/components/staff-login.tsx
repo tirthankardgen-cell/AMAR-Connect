@@ -11,11 +11,10 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   type User,
   type MultiFactorError,
 } from 'firebase/auth';
-import { beginLogin, beginRedirect, completeRedirect } from '@/lib/staff-auth';
+import { beginLogin, beginRedirect, completeRedirect, signInWithGoogle } from '@/lib/staff-auth';
 import { errorCode, googleErrorMessage, shouldUseRedirect } from '@/lib/login-errors';
 import {
   portalNames,
@@ -182,13 +181,8 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           if (google) {
             const provider = new GoogleAuthProvider();
             provider.setCustomParameters({ prompt: 'select_account' });
-            if (typeof window.open !== 'function') {
-              setNote('Redirecting to Google sign-in…');
-              await beginRedirect(auth, provider);
-              return;
-            }
             try {
-              credential = await signInWithPopup(auth, provider);
+              credential = await signInWithGoogle(auth, provider);
             } catch (e) {
               if (!shouldUseRedirect(e)) throw e;
               setNote('Redirecting to Google sign-in…');

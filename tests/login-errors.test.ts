@@ -21,5 +21,7 @@ test('sign-in errors use readable messages and honour the account-invite hint', 
   assert.match(googleErrorMessage('auth/popup-blocked'), /Allow the Google sign-in popup/);
   assert.equal(googleErrorMessage('auth/email-already-in-use', 'Use existing sign-in'), 'Use existing sign-in');
   assert.match(googleErrorMessage('auth/email-already-in-use'), /Sign in instead/);
+  assert.match(googleErrorMessage('auth/redirect-failed'), /Allow popups for this site/);
+  assert.match(googleErrorMessage('auth/timeout'), /timed out/);
   assert.match(googleErrorMessage('auth/unknown-code'), /Could not complete sign-in/);
 });
