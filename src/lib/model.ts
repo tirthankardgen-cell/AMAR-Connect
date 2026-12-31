@@ -1,4 +1,4 @@
-export type SensorName = 'pulse' | 'ecg' | 'mlx' | 'dht' | 'bmp';
+export type SensorName = 'pulse' | 'ecg' | 'mlx' | 'dht' | 'bmp' | 'weight' | 'height';
 export type Values = Record<string, number | string | boolean | null>;
 export type Sensor = { status: string; ageSeconds: number | null; capturedAt?: number | null; values: Values };
 export type Waveform = { times: number[]; values: number[]; unit: string; clear: boolean; status?: string };

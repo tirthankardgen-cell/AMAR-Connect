@@ -1,10 +1,10 @@
 'use client';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { previewReport } from '@/lib/use-patients';
-import type { PatientReport } from '@/lib/patient-history';
+import type { PatientReport, ReportScope } from '@/lib/patient-history';
 import { AlertTriangle, Download, LoaderCircle, Pencil, Trash2, X } from 'lucide-react';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import { friendly, staffRequest, uploadPatientImage } from '@/lib/staff-client';
@@ -16,34 +16,75 @@ export function ReportDownload({ patient, compact = false, canExport = true }: {
   patient: Pick<Patient, 'id' | 'name'>; compact?: boolean; canExport?: boolean;
 }) {
   const { preview, staff, online } = useWorkspace();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<ReportScope | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState('');
-  async function download() {
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    function close(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function key(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false);
+    }
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', key);
+    };
+  }, [menuOpen]);
+  async function download(scope: ReportScope) {
     if (busy || !canExport) return;
-    setBusy(true);
+    setMenuOpen(false);
+    setBusy(scope);
     setError('');
     try {
       const report = preview ? previewReport(patient.id)?.report :
         await staffRequest<PatientReport>('/api/staff/patients/' + encodeURIComponent(patient.id), {}, 'POST');
       if (!report || report.preview !== preview || report.patient.id !== patient.id) throw Error();
       const { downloadReport } = await import('@/lib/patient-pdf');
-      await downloadReport(report);
+      await downloadReport(report, scope);
     } catch (e) {
       setError(e instanceof Error && 'status' in e ? friendly(e) : 'Could not prepare the PDF. Check your connection and try again.');
-    } finally { setBusy(false); }
+    } finally { setBusy(null); }
   }
-  const reason = !canExport ? 'Full report unavailable. Check export permission and record completeness.'
+  const reason = !canExport ? 'PDF reports unavailable. Check export permission and record completeness.'
     : !online ? 'Reconnect to download the report.' : error;
-  return <div className={'export-control' + (compact ? ' compact' : '')}>
-    <button className={'button' + (compact ? '' : ' primary')} disabled={!canExport || busy || !online}
-      aria-label={(busy ? 'Preparing PDF for ' : 'Download patient PDF for ') + patient.name + ', ' + patient.id}
-      title="Full patient history, transcripts and charts" onClick={download}>
+  const disabled = !canExport || !!busy || !online;
+  const status = reason && <small role="status">{reason}
+    {!canExport && staff?.role === 'super_admin' && <Link href={'/dashboard/admin?tab=grants&patient=' + encodeURIComponent(patient.id)}>Review patient access</Link>}
+  </small>;
+  if (compact) return <div className="export-control compact" ref={menuRef}>
+    <button type="button" className="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menuOpen}
+      aria-label={'Choose PDF report for ' + patient.name + ', ' + patient.id}
+      title="Download latest visit or full patient report" onClick={() => setMenuOpen(open => !open)}>
       {busy ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
-      {compact ? 'PDF' : busy ? 'Preparing PDF…' : 'Download patient PDF'}
+      {busy ? 'Preparing…' : 'PDF'}
     </button>
-    {reason && <small role="status">{reason}
-      {!canExport && staff?.role === 'super_admin' && <Link href={'/dashboard/admin?tab=grants&patient=' + encodeURIComponent(patient.id)}>Review patient access</Link>}
-    </small>}
+    {menuOpen && <div className="export-menu" role="menu" aria-label={'Report options for ' + patient.name}>
+      <button type="button" role="menuitem" className="button" onClick={() => void download('latest')}>Latest report</button>
+      <button type="button" role="menuitem" className="button" onClick={() => void download('full')}>Full report</button>
+    </div>}
+    {status}
+  </div>;
+  return <div className="export-control">
+    <div className="export-buttons">
+      <button type="button" className="button" disabled={disabled}
+        aria-label={'Download latest report PDF for ' + patient.name + ', ' + patient.id}
+        title="Latest visit with patient profile" onClick={() => void download('latest')}>
+        {busy === 'latest' ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
+        {busy === 'latest' ? 'Preparing…' : 'Latest report'}
+      </button>
+      <button type="button" className="button primary" disabled={disabled}
+        aria-label={'Download full report PDF for ' + patient.name + ', ' + patient.id}
+        title="All visits, transcripts, care entries and images" onClick={() => void download('full')}>
+        {busy === 'full' ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
+        {busy === 'full' ? 'Preparing…' : 'Full report'}
+      </button>
+    </div>
+    {status}
   </div>;
 }
 

@@ -1,6 +1,6 @@
 import pdfMake from 'pdfmake/build/pdfmake';
 import type { Content, ContentText, TDocumentDefinitions } from 'pdfmake/interfaces';
-import { missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type PatientReport, type RecordImage } from './patient-history';
+import { missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, derivedVitalRows, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, reportForScope, type PatientReport, type RecordImage, type ReportScope } from './patient-history';
 import { traceGeometry, traceSvg } from './trace';
 
 const fonts = {
@@ -67,10 +67,11 @@ async function reportImage(image: RecordImage, portrait = false): Promise<Conten
   }
 }
 
-export async function downloadReport(report: PatientReport) {
+export async function downloadReport(report: PatientReport, scope: ReportScope = 'full') {
   loadedFonts ??= loadFonts().catch(error => { loadedFonts = undefined; throw error; });
   await loadedFonts;
-  const { patient, visits, preview } = report, generated = Date.now();
+  const scoped = reportForScope(report, scope);
+  const { patient, visits, preview } = scoped, generated = Date.now();
   const logo = await letterhead();
   const photo = patient.photo ? await reportImage({ url: patient.photo, label: 'Patient photograph', at: null,
     operator: patient.photoOperator }, true) : null;
@@ -96,13 +97,13 @@ export async function downloadReport(report: PatientReport) {
     { table: { widths: [85,'*',85,'*'], body: profileRows }, layout: tableLayout },
   ];
   if (patient.notes) content.push({ ...paragraph(patient.notes, 'meta'), margin: [0,8,0,0] });
-  if (report.pastPortraits?.length) {
+  if (scoped.pastPortraits?.length) {
     content.push(label('Previous profile photos'));
-    for (const previous of report.pastPortraits) content.push(await reportImage(previous));
+    for (const previous of scoped.pastPortraits) content.push(await reportImage(previous));
   }
-  if (report.profileChanges?.length) {
+  if (scoped.profileChanges?.length) {
     content.push(paragraph('Profile changes', 'section'));
-    for (const change of report.profileChanges) content.push(meta([dateLabel(change.at), operatorLabel(change.operator), change.fields.map(humanize).join(', ')]));
+    for (const change of scoped.profileChanges) content.push(meta([dateLabel(change.at), operatorLabel(change.operator), change.fields.map(humanize).join(', ')]));
   }
   if (!visits.length) content.push(paragraph('Visit history', 'section'), paragraph('No visits recorded.'));
   for (const [index, visit] of visits.entries()) {
@@ -154,6 +155,13 @@ export async function downloadReport(report: PatientReport) {
           ...rows.map(row => [row.sensor,row.label === 'Estimated SpO₂' ? 'Estimated SpO2' : row.label,row.value + (row.unit && row.value !== 'Unavailable' ? ' ' + row.unit : ''),[row.status,row.sourceTime].filter(Boolean).join(' · ')].map(v => paragraph(v)))] },
         layout: { ...tableLayout, paddingTop: () => 2, paddingBottom: () => 2 } });
       else content.push({ ...paragraph('No sensor values supplied.', 'meta'), id: captureId });
+      const derived = derivedVitalRows(r, patient.age);
+      if (derived.length) content.push({ fontSize: 8.25, lineHeight: 1.0, margin: [0, 5, 0, 0],
+        table: { headerRows: 1, keepWithHeaderRows: 1, widths: [140,70,'*'],
+        body: [[...['Derived calculation','Value','Basis'].map(s => ({ text: s, style: 'th', fillColor: '#e1f5f2' }))],
+          ...derived.map(row => [paragraph(row.label), paragraph(row.value + ' ' + row.unit), paragraph(row.note)])] },
+        layout: { ...tableLayout, paddingTop: () => 2, paddingBottom: () => 2 } },
+        paragraph('Derived values use this capture’s height and weight for clinician review. Adult BMI categories are a WHO reference, not a diagnosis.', 'meta'));
       const plots: Content[] = [];
       for (const kind of ['ecg','pulse'] as const) {
         const wave = r.waveforms[kind];
@@ -170,8 +178,8 @@ export async function downloadReport(report: PatientReport) {
     }
     for (const im of visit.images) content.push(await reportImage(im));
   }
-  const record = await dataUrl(new Blob([JSON.stringify(report)], { type: 'application/json' }));
-  const definition: TDocumentDefinitions = { info: { title: 'AMAR Clinical patient history', author: 'AMAR Connect' },
+  const record = await dataUrl(new Blob([JSON.stringify(scoped)], { type: 'application/json' }));
+  const definition: TDocumentDefinitions = { info: { title: scope === 'latest' ? 'AMAR Clinical latest visit report' : 'AMAR Clinical patient history', author: 'AMAR Connect' },
     pageSize: 'A4', pageMargins: [46,81,46,54], defaultStyle: { font: 'Record', fontSize: 9, color: '#1e2225', lineHeight: 1.16 },
     // Keep care headings, recording metadata and speaker labels with the start of their text.
     pageBreakBefore: (node, page) => {
@@ -185,7 +193,7 @@ export async function downloadReport(report: PatientReport) {
           { width: 112, stack: [logo] },
           { width: '*', text: 'Connect', fontSize: 16, bold: true, color: '#113439', margin: [0,0,0,0] },
           { width: 240, alignment: 'right', stack: [
-            { text: 'Clinical screening report', fontSize: 13, bold: true, color: '#006d67' },
+            { text: scope === 'latest' ? 'Latest visit report' : 'Clinical screening report', fontSize: 13, bold: true, color: '#006d67' },
             { text: 'Issued ' + dateLabel(generated), fontSize: 8, color: '#526468' },
           ] },
         ], margin: [0,0,0,10] },
@@ -205,5 +213,5 @@ export async function downloadReport(report: PatientReport) {
       section: { fontSize: 13, color: '#113439', bold: true, margin: [0,13,0,3] }, subheading: { fontSize: 10, color: '#006d67', bold: true, margin: [0,9,0,3] },
       meta: { fontSize: 8, color: '#526468', margin: [0,2,0,4] }, key: { bold: true, color: '#486668', fontSize: 8 }, th: { bold: true, fontSize: 8 } },
     files: { record: { src: record, name: 'patient-history.json', description: 'Patient record including capture-time waveform samples and units' } }, content };
-  await pdfMake.createPdf(definition).download('AMAR-' + patient.id.replace(/[^\w.-]/g, '_') + '-history.pdf');
+  await pdfMake.createPdf(definition).download('AMAR-' + patient.id.replace(/[^\w.-]/g, '_') + (scope === 'latest' ? '-latest-report.pdf' : '-full-report.pdf'));
 }

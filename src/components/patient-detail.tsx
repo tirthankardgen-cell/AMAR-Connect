@@ -6,7 +6,7 @@ import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, FileIma
 import { useRecord } from '@/lib/use-patients';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { finite, initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
-import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
+import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, derivedVitalRows, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
 import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
 import { DataMessage, LoadingPanel, mediaWebpUrl, StatusPill } from './ui';
@@ -52,12 +52,17 @@ function MeasurementTable({ reading }: { reading: Reading }) {
   return rows.length ? <div className="measurement-table"><table><thead><tr><th>Source / field</th><th>Reading</th><th>Quality / source time</th></tr></thead>
       <tbody>{rows.map((row,i) => <tr key={i}><td>{row.label}<small>{row.sensor}</small></td><td>{row.value} {row.unit}</td><td>{row.status}<small>{row.sourceTime}</small></td></tr>)}</tbody></table></div> : <p className="section-empty">No sensor values recorded.</p>;
 }
-function CaptureDetails({ reading }: { reading: Reading }) {
+function DerivedTable({ reading, age }: { reading: Reading; age: number | null }) {
+  const rows = derivedVitalRows(reading, age);
+  return rows.length ? <div className="measurement-table derived-table"><table><thead><tr><th>Derived calculation</th><th>Value</th><th>Basis</th></tr></thead>
+    <tbody>{rows.map(row => <tr key={row.key}><td>{row.label}</td><td>{row.value} {row.unit}</td><td>{row.note}</td></tr>)}</tbody></table></div> : null;
+}
+function CaptureDetails({ reading, age }: { reading: Reading; age: number | null }) {
   const [open, setOpen] = useState(false);
   return <details className="capture" onToggle={event => setOpen(event.currentTarget.open)}><summary><span><strong>{dateLabel(reading.capturedAt)}</strong><small>{operatorLabel(reading.operator)} · {reading.submissionId ?? reading.id}</small></span><ChevronDown size={16}/></summary>
     {open && <><p className="metadata">{[reading.deviceId, reading.recordingMode, reading.radioSession && 'Radio session ' + reading.radioSession,
       reading.sequence != null && 'Sequence ' + reading.sequence, 'Gateway received ' + dateLabel(reading.receivedAt), 'Uploaded ' + dateLabel(reading.uploadedAt)].filter(Boolean).join(' · ')}</p>
-    <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(reading)}</p><MeasurementTable reading={reading}/>
+    <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(reading)}</p><MeasurementTable reading={reading}/><DerivedTable reading={reading} age={age}/>
     {(['ecg','pulse'] as const).filter(k => reading.waveforms[k]).map(k => <Trace key={k} reading={reading} kind={k}/>)}
     </>}
   </details>;
@@ -106,7 +111,7 @@ function Conversation({ visit }: { visit: Visit }) {
       : <p className="muted">{missingTranscript}</p>}
   </div>;
 }
-function VisitCard({ visit, speech = false, otherHref }: { visit: Visit; speech?: boolean; otherHref: string }) {
+function VisitCard({ visit, speech = false, otherHref, age = null }: { visit: Visit; speech?: boolean; otherHref: string; age?: number | null }) {
   return <article className="visit surface" id={visitAnchor(visit, speech)}>
     <div className="section-heading">
       <VisitHeading visit={visit}/>
@@ -115,7 +120,7 @@ function VisitCard({ visit, speech = false, otherHref }: { visit: Visit; speech?
       </Link>
     </div>
     {!speech && visit.readings.length > 0 && <section className="visit-section"><h4><HeartPulse size={16}/>Measurements <span>{visit.readings.length}</span></h4>
-      {visit.readings.map(r => <CaptureDetails key={r.id} reading={r}/>)}</section>}
+      {visit.readings.map(r => <CaptureDetails key={r.id} reading={r} age={age}/>)}</section>}
     <section className="visit-section">
       {!speech && <h4><AudioLines size={16}/>Visit transcript</h4>}
       <Conversation visit={visit}/>
@@ -145,9 +150,10 @@ function TranscriptIndex({ visits, historyHref }: { visits: Visit[]; historyHref
     {!matches.length && <p role="status" className="surface section-empty">{query ? 'No matching transcripts.' : 'No visits available.'}</p>}
   </section>;
 }
-function LatestCapture({ r, historical, historyHref }: { r: Reading; historical: boolean; historyHref: string }) {
+function LatestCapture({ r, age, historical, historyHref }: { r: Reading; age: number | null; historical: boolean; historyHref: string }) {
   const now = useCaptureClock(r.capturedAt, !historical && r.recordingMode !== 'submitted_snapshot');
   const state = monitoringState(r, now), frozen = historical || state === 'recorded';
+  const derived = frozen || (sensorFresh(r, 'weight', now) && sensorFresh(r, 'height', now)) ? derivedVitalRows(r, age) : [];
   const cards: [string, string, string, string][] = [
     ['Optical heart rate','pulse','heart_rate_bpm','bpm'], ['Estimated SpO₂','pulse','spo2_percent','%'],
     ['Body temperature','mlx','object_c','°F'], ['ECG-derived heart rate','ecg','heart_rate_bpm','bpm'],
@@ -161,7 +167,7 @@ function LatestCapture({ r, historical, historyHref }: { r: Reading; historical:
       const sample = fresh ? finite(sensor.values[k]) : null;
       const value = sample !== null && k === 'object_c' ? Math.round(fahrenheit(sample) * 10) / 10 : sample;
       return <div key={k+s}><span>{label}</span><strong>{value ?? '—'} <em>{unit}</em></strong><small>{fresh ? sensor.status : 'No recent sample'}</small></div>;
-    })}</div>
+    })}{derived.map(row => <div key={row.key}><span>{row.label}</span><strong>{row.value} <em>{row.unit}</em></strong><small>{row.note}</small></div>)}</div>
     {(frozen || sensorFresh(r, 'ecg', now)) && r.waveforms.ecg && <Trace reading={r} kind="ecg"/>}
     {(frozen || sensorFresh(r, 'pulse', now)) && r.waveforms.pulse && <Trace reading={r} kind="pulse"/>}
     {!frozen && state !== 'monitoring' && <p className="section-empty">This live sample has expired. Its capture-time values are in visit history.</p>}
@@ -202,10 +208,10 @@ export function PatientDetail({ patientId, edit = false }: { patientId: string; 
       <div className="image-grid">{report.pastPortraits.map(image => <RecordPhoto key={image.url} image={image}/>)}</div>
     </details>}
     {section === 'overview' && <section className="record-section"><h2><HeartPulse size={21}/>Latest readings</h2>
-      {newest ? <LatestCapture r={newest} historyHref={sectionHref('history')} historical={newest.recordingMode === 'submitted_snapshot' || newest.id !== 'latest'}/> :
+      {newest ? <LatestCapture r={newest} age={patient.age} historyHref={sectionHref('history')} historical={newest.recordingMode === 'submitted_snapshot' || newest.id !== 'latest'}/> :
         <p className="surface section-empty">No sensor measurements recorded.</p>}</section>}
     {section === 'history' && <section className="record-section"><div className="section-heading"><h2><ClipboardList size={21}/>Visit history</h2><span>{visits.length} {visits.length === 1 ? 'visit' : 'visits'}</span></div>
-      {visits.map(v => <VisitCard key={JSON.stringify(v.id)} visit={v} otherHref={sectionHref('transcripts')}/>)}
+      {visits.map(v => <VisitCard key={JSON.stringify(v.id)} visit={v} age={patient.age} otherHref={sectionHref('transcripts')}/>)}
       {!visits.length && <p className="surface section-empty">No visits recorded yet.</p>}
       {profileChanges.length > 0 && <div className="record-section"><h3><Pencil size={18}/>Profile changes</h3>
         <div className="surface visit">{profileChanges.map(change => <article key={change.id} className="care-entry">

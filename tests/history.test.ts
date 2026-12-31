@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePatient, normalizeReading, normalizeTranscript } from '../src/lib/model.ts';
-import { buildVisits, captureLocation, measurementRows, normalizeCare, normalizeSession, hasMeasurements } from '../src/lib/patient-history.ts';
+import { buildVisits, captureLocation, deriveVitals, derivedVitalRows, measurementRows, normalizeCare, normalizeSession, hasMeasurements, reportForScope } from '../src/lib/patient-history.ts';
 import { hasTranscriptText, recordTitle, visitTitle } from '../src/lib/patient-history.ts';
 import { previewCare, previewHistory, previewPatients, previewReading, previewSessions, previewTranscripts } from '../src/lib/preview.ts';
 import { traceGeometry } from '../src/lib/trace.ts';
@@ -108,4 +108,68 @@ test('mobile registration stores digits as text and prior profiles remain readab
   assert.throws(()=>validatePatientInput({name:'Sample',age:20,sex:'Other',mobile_number:'123 abc'}));
   assert.equal(normalizePatient('a',{profile_details:{contact:'Reception'}}).mobile,null);
   assert.equal(normalizePatient('a',{profile_details:{photo_url:'javascript:alert(1)'}}).photo,null);
+});
+test('derived vitals compute BMI and BSA from the same capture with unit conversion', () => {
+  const r = normalizeReading('a','r',{module3:{
+    weight:{value:70,unit:'kg',status:'ready'},
+    height:{value:1700,unit:'mm',status:'ready'},
+  }})!;
+  const derived = deriveVitals(r, 30);
+  assert.ok(Math.abs(derived.bmi! - 24.22) < 0.01);
+  assert.equal(derived.bmiCategory, 'Normal weight');
+  assert.ok(Math.abs(derived.bsaM2! - 1.82) < 0.01);
+  const rows = derivedVitalRows(r, 30);
+  assert.equal(rows.find(row => row.key === 'bmi')?.value, '24.2');
+  assert.equal(rows.find(row => row.key === 'bsa')?.value, '1.82');
+  assert.match(rows.find(row => row.key === 'bmi')?.note ?? '', /WHO adult reference: Normal weight/);
+  const converted = normalizeReading('a','r2',{module3:{
+    weight:{value:154.3236,unit:'lb',status:'ready'},
+    height:{value:170,unit:'cm',status:'ready'},
+  }})!;
+  const convertedDerived = deriveVitals(converted, 30);
+  assert.ok(Math.abs(convertedDerived.bmi! - 24.22) < 0.01);
+  assert.ok(Math.abs(convertedDerived.bsaM2! - 1.82) < 0.01);
+});
+test('derived vitals stay unavailable when inputs are missing or non-positive and skip adult BMI classification for minors', () => {
+  const missing = normalizeReading('a','missing',{module3:{
+    weight:{value:0,unit:'kg',status:'ready'},
+    height:{value:null,unit:'mm',status:'needs_mount'},
+  }})!;
+  assert.equal(deriveVitals(missing, 30).bmi, null);
+  assert.equal(deriveVitals(missing, 30).bsaM2, null);
+  assert.deepEqual(derivedVitalRows(missing, 30), []);
+  const child = normalizeReading('a','child',{module3:{
+    weight:{value:35,unit:'kg',status:'ready'},
+    height:{value:1400,unit:'mm',status:'ready'},
+  }})!;
+  assert.equal(deriveVitals(child, 12).bmiCategory, null);
+  assert.equal(deriveVitals(child, null).bmiCategory, null);
+  assert.equal(derivedVitalRows(child, 12).find(row => row.key === 'bmi')?.note, 'Adult category not applied under 18');
+  assert.equal(derivedVitalRows(child, null).find(row => row.key === 'bmi')?.note, 'Adult category needs recorded age');
+  const unsupported = normalizeReading('a','unsupported',{module3:{
+    weight:{value:70,unit:'unknown',status:'ready'},
+    height:{value:1700,unit:'mm',status:'ready'},
+  }})!;
+  assert.equal(deriveVitals(unsupported, 30).bmi, null);
+  const implausible = normalizeReading('a','implausible',{module3:{
+    weight:{value:600,unit:'kg',status:'ready'},
+    height:{value:180,unit:'cm',status:'ready'},
+  }})!;
+  assert.equal(deriveVitals(implausible, 30).bmi, null);
+  assert.equal(deriveVitals(implausible, 30).bsaM2, null);
+});
+test('report scope keeps only the newest visit for the latest report and all visits for the full report', () => {
+  const visits = buildVisits('DEMO-001', previewSessions('DEMO-001'), previewHistory('DEMO-001'), previewReading('DEMO-001'),
+    previewTranscripts('DEMO-001'), previewCare('DEMO-001'));
+  assert.equal(visits.length, 2);
+  const report = { patient: previewPatients[0], visits, preview: true,
+    profileChanges: [{ id: 'change', at: 1, operator: null, fields: ['name'] }],
+    pastPortraits: [{ url: '/portrait', label: 'Previous portrait', at: null }] };
+  const full = reportForScope(report, 'full'), latest = reportForScope(report, 'latest');
+  assert.equal(full, report);
+  assert.equal(latest.visits.length, 1);
+  assert.equal(latest.visits[0].id, visits[0].id);
+  assert.deepEqual(latest.profileChanges, []);
+  assert.deepEqual(latest.pastPortraits, []);
+  assert.equal(derivedVitalRows(previewReading('DEMO-001')!, 32).length, 2);
 });

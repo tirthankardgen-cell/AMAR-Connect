@@ -32,9 +32,14 @@ function makeReading(patientId: string): Reading | null {
     id: 'sample-reading-0', submissionId: 'sample-reading-0', recordingMode: 'submitted_snapshot', operator: 'Sample operator A', patientId, sessionId: `DEMO-SESSION-${index+1}`,
     deviceId: `DEMO-MODULE1-${index+1}`, capturedAt: captured-index*120000,
     receivedAt: captured+500, uploadedAt: captured+800,
+    ...(index === 0 ? { units: { weight: 'kg', height: 'mm' } } : {}),
     sensors: {
       ...(index === 0 ? { gps: { status: 'fix', ageSeconds: 0.2, capturedAt: captured - 200,
         values: { latitude: 24, longitude: 85 } } } : {}),
+      ...(index === 0 ? {
+        weight: { status: 'Preview measurement', ageSeconds: 0.2, values: { weight: 68 } },
+        height: { status: 'Preview measurement', ageSeconds: 0.2, values: { height: 1700 } },
+      } : {}),
       pulse: { status: 'Preview measurement', ageSeconds: .1,
         values: { heart_rate_bpm: 76+index*2, spo2_percent: 98.7-index*.2, quality_percent: 94 } },
       ecg: { status: 'Preview waveform', ageSeconds: .1,
