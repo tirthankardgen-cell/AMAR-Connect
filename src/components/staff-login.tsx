@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
@@ -15,7 +15,8 @@ import {
   type User,
   type MultiFactorError,
 } from 'firebase/auth';
-import { beginLogin } from '@/lib/staff-auth';
+import { beginLogin, beginRedirect, completeRedirect } from '@/lib/staff-auth';
+import { errorCode, googleErrorMessage, shouldUseRedirect } from '@/lib/login-errors';
 import {
   portalNames,
   privateDestination,
@@ -37,9 +38,6 @@ const watchHash = (fn: () => void) => {
   window.addEventListener('hashchange', fn);
   return () => window.removeEventListener('hashchange', fn);
 };
-function errorCode(e: unknown) {
-  return e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
-}
 export function StaffLogin({ tenantId }: { tenantId: string | null }) {
   const query = useSearchParams(),
     invite = useSyncExternalStore(
@@ -128,6 +126,35 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
       throw e;
     }
   }
+  const enterRef = useRef(enter);
+  useEffect(() => {
+    enterRef.current = enter;
+  });
+  useEffect(() => {
+    // completeRedirect shares one cached promise, so StrictMode effect replay
+    // awaits the same pending credential instead of consuming it twice.
+    let active = true;
+    (async () => {
+      try {
+        const result = await completeRedirect(tenantId);
+        if (!active || !result?.user) return;
+        setBusy(true);
+        setError('');
+        await enterRef.current(result.user);
+      } catch (e) {
+        if (!active) return;
+        const failure = errorCode(e);
+        setError(failure.startsWith('auth/')
+          ? googleErrorMessage(failure)
+          : e instanceof Error ? e.message : 'Sign-in failed. Please try again.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [tenantId]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -151,13 +178,28 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           setRole(check.role);
         }
         try {
-          const provider = new GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: 'select_account' });
-          const credential = google
-            ? await signInWithPopup(auth, provider)
-            : creating
+            let credential;
+          if (google) {
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            if (typeof window.open !== 'function') {
+              setNote('Redirecting to Google sign-in…');
+              await beginRedirect(auth, provider);
+              return;
+            }
+            try {
+              credential = await signInWithPopup(auth, provider);
+            } catch (e) {
+              if (!shouldUseRedirect(e)) throw e;
+              setNote('Redirecting to Google sign-in…');
+              await beginRedirect(auth, provider);
+              return;
+            }
+          } else {
+            credential = creating
               ? await createUserWithEmailAndPassword(auth, email, password)
               : await signInWithEmailAndPassword(auth, email, password);
+          }
           if (!credential.user.emailVerified && creating && !google) {
             await sendEmailVerification(credential.user);
             setNote('Verification link sent to your email.');
@@ -182,19 +224,9 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
     } catch (e) {
       const failure = errorCode(e);
       if (failure.startsWith('auth/')) {
-        const messages: Record<string, string> = {
-          'auth/invalid-credential': 'Invalid email or password.',
-          'auth/weak-password': 'Use a password of at least 8 characters.',
-          'auth/email-already-in-use': invite
-            ? 'Email already registered. Choose “Use existing sign-in”.'
-            : 'Email already registered. Sign in instead.',
-          'auth/popup-blocked': 'Allow the Google sign-in popup and try again.',
-          'auth/popup-closed-by-user': 'Sign-in window closed.',
-          'auth/unauthorized-domain': 'This domain is not authorized for sign-in.',
-          'auth/too-many-requests': 'Too many attempts. Try again shortly.',
-          'auth/operation-not-allowed': 'Sign-in provider unavailable. Contact your administrator.',
-        };
-        setError(messages[failure] || 'Could not complete sign-in. Please try again.');
+        setError(googleErrorMessage(failure, invite
+          ? 'Email already registered. Choose “Use existing sign-in”.'
+          : 'Email already registered. Sign in instead.'));
       } else setError(e instanceof Error ? e.message : 'Sign-in failed. Please try again.');
     } finally {
       setBusy(false);
