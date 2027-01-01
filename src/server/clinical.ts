@@ -398,11 +398,11 @@ export async function clinicalRecord(
   const [sr, rr, tr, cr, pr, latest, files] = await Promise.all([
     documents(ctx.p.collection('sessions')),
     documents(ctx.p.collection('readings')),
-    documents(ctx.p.collection('transcripts')),
-    documents(ctx.p.collection('care_events')),
-    documents(ctx.p.collection('profile_changes')),
+    exporting ? [] : documents(ctx.p.collection('transcripts')),
+    exporting ? [] : documents(ctx.p.collection('care_events')),
+    exporting ? [] : documents(ctx.p.collection('profile_changes')),
     ctx.p.collection('monitoring').doc('latest').get(),
-    full || siteGrants.some((g) => g.sections.includes('images'))
+    !exporting && (full || siteGrants.some((g) => g.sections.includes('images')))
       ? originals(patient)
       : Promise.resolve([]),
   ]);
@@ -423,13 +423,14 @@ export async function clinicalRecord(
     const isNote = ['input', 'note'].includes(d.module2?.kind);
     const data = normalizeReading(patient, doc.id, d);
     if (!data) return null;
+    if (exporting) return allowed(d, sid, 'readings') ? { ...data, tab: undefined } : null;
     if (full) return data;
     if (
       isNote &&
       allowed(d, sid, 'care') &&
       !visitPermission(siteGrants, ctx.siteOf(sid, d.site_id), sid, 'readings')
     )
-      return { ...data, sensors: {}, units: {}, waveforms: {} };
+      return { ...data, sensors: {}, units: {}, waveforms: {}, derivedVitals: undefined };
     if (!allowed(d, sid, 'readings')) return null;
     if (data.tab && !visitPermission(siteGrants, ctx.siteOf(sid, d.site_id), sid, 'care'))
       return { ...data, tab: undefined };
@@ -463,7 +464,7 @@ export async function clinicalRecord(
   if (portrait) {
     profile.photo = portrait.url;
     profile.photoOperator = portrait.operator;
-  } else if (full || siteGrants.some((g) => g.sections.includes('profile') && g.sections.includes('images'))) {
+  } else if (!exporting && (full || siteGrants.some((g) => g.sections.includes('profile') && g.sections.includes('images')))) {
     const legacy = normalizePatient(patient, ctx.raw).photo;
     if (legacy) profile.photo = legacy;
   }

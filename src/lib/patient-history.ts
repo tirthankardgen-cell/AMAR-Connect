@@ -1,5 +1,7 @@
 import { finite, imageUrl, record, text, timestamp, type Patient, type Reading, type Transcript } from './model.ts';
 import type { PatientImage } from './patient-images.ts';
+import { fahrenheit } from './vital-signs.ts';
+export { fahrenheit, reportForScope } from './vital-signs.ts';
 
 export const recordSections = {
   information: 'Patient profile', overview: 'Latest readings', history: 'Visit history', transcripts: 'Transcripts',
@@ -54,10 +56,6 @@ export function normalizeProfileChange(patientId: string, id: string, raw: unkno
 }
 export type PatientReport = { patient: Patient; visits: Visit[]; preview: boolean; profileChanges?: ProfileChange[]; pastPortraits?: RecordImage[] };
 export type ReportScope = 'latest' | 'full';
-export function reportForScope(report: PatientReport, scope: ReportScope): PatientReport {
-  if (scope === 'full') return report;
-  return { ...report, visits: report.visits.slice(0, 1), profileChanges: [], pastPortraits: [] };
-}
 export function buildVisits(patientId: string, sessions: Session[], history: Reading[], latest: Reading | null, transcripts: Transcript[], care: CareEvent[], images: PatientImage[] = []): Visit[] {
   const groups = new Map<string | null, Visit>();
   function group(id: string | null, at: number | null) {
@@ -116,8 +114,6 @@ export const humanize = (s: string) => s.replace(/_/g, ' ').replace(/^./, c => c
 export const sensorLabel = (s: string) => sensorNames[s] ?? humanize(s);
 const defaultUnits: Record<string, string> = { heart_rate_bpm: 'bpm', candidate_bpm: 'bpm', weight: 'kg', height: 'mm',
   raw: 'counts', device_ms: 'ms', voltage_v: 'V', pressure_hpa: 'hPa', sample_rate_hz: 'Hz', battery_v: 'V' };
-// Body temperature is stored in Celsius; operators read it in Fahrenheit.
-export const fahrenheit = (celsius: number) => celsius * 9 / 5 + 32;
 export type MeasurementRow = { sensor: string; label: string; value: string; unit: string; status: string; sourceTime: string };
 export {
   deriveVitals, derivedVitalRows, storedDerivedVitals, stressFromVariability,

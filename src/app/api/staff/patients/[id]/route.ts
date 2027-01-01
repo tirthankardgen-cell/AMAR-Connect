@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { attach } from '@/server/operations';
 import { reject, reviewRoles, roles } from '@/lib/staff';
+import { reportForScope } from '@/lib/vital-signs';
 import { cachedClinicalRecord, clinicalRecord } from '@/server/clinical';
 import { deletePatient, editPatient } from '@/server/patients';
 import { handle, jsonBody, json, recordJson, sameOrigin, session } from '@/server/http';
@@ -12,10 +13,10 @@ export function GET(req: NextRequest, { params }: Context) {
 }
 export function POST(req: NextRequest, { params }: Context) {
   return handle(async () => {
-    sameOrigin(req);
-    return recordJson(
-      (await clinicalRecord(await session(req, roles), (await params).id, true)).report,
-    );
+    const { scope = 'full' } = await jsonBody(req);
+    if (scope !== 'latest' && scope !== 'full') reject(400, 'invalid', 'Choose a report type.');
+    const { report } = await clinicalRecord(await session(req, roles), (await params).id, true);
+    return recordJson(reportForScope(report, scope));
   });
 }
 export function PATCH(req: NextRequest, { params }: Context) {

@@ -335,7 +335,7 @@ test('site consent, visit scope, original media, PDF release and revocation gove
   };
   const g = await adminChange(admin, base);
   assert.ok(await directoryEntry(doctor, patient));
-  const report = await clinicalRecord(doctor, patient, true);
+  const report = await clinicalRecord(doctor, patient);
   assert.equal(report.canExport, true);
   assert.equal(
     report.report.visits.flatMap((v) => v.transcripts)[0].segments[0].text,
@@ -388,7 +388,8 @@ test('site consent, visit scope, original media, PDF release and revocation gove
   assert.equal(speech.canExport, true);
   assert.equal(speech.report.visits.flatMap((v) => v.readings).length, 0);
   assert.equal(speech.report.patient.mobile, null);
-  assert.equal(speech.report.visits.flatMap((v) => v.transcripts).length, 1);
+  assert.equal(speech.report.visits.flatMap((v) => v.transcripts).length, 0);
+  assert.equal((await clinicalRecord(doctor, patient)).report.visits.flatMap(v => v.transcripts).length, 1);
   await rejectCode(() => imageBytes(doctor, patient, 'original'), 'missing');
   await adminChange(admin, { action: 'revokeGrant', id: limited.id });
 });
@@ -608,7 +609,8 @@ test('doctors, clinical experts, centre users and administrators can all downloa
   await attach(admin, prescription);
   const afterRx = await clinicalRecord(admin, gwId, true);
   assert.equal(afterRx.report.patient.name, 'Gateway Fixture Edited');
-  assert.equal(afterRx.report.visits.flatMap((v) => v.images).length, 1);
+  assert.equal(afterRx.report.visits.flatMap((v) => v.images).length, 0);
+  assert.equal((await clinicalRecord(admin, gwId)).report.visits.flatMap(v => v.images).length, 1);
 });
 test('expired or cancelled invitations and disabled doctor sessions do not grant access', async () => {
   const emailAddr = email('expired'),

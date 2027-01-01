@@ -3,6 +3,8 @@ import {
   connectAuthEmulator,
   getAuth,
   getRedirectResult,
+  initializeAuth,
+  browserPopupRedirectResolver,
   browserLocalPersistence,
   inMemoryPersistence,
   setPersistence,
@@ -14,21 +16,26 @@ import {
   type UserCredential,
 } from 'firebase/auth';
 import { firebaseConfig } from './firebase';
-import { installAnchorPopupOpener } from './popup-opener';
+import { installTabOpener, openGoogleTab } from './popup-opener';
+import { googleRedirectPending, REDIRECT_PENDING_KEY } from './login-errors';
 
-const REDIRECT_PENDING_KEY = 'amar.googleRedirectPending';
 const POPUP_FALLBACK_TIMEOUT_MS = 120000;
 let prepared: ReturnType<typeof initialize> | undefined;
 async function initialize(tenantId?: string | null) {
   const app =
     getApps().find((a) => a.name === 'immortals-staff-login') ||
     initializeApp(firebaseConfig, 'immortals-staff-login');
-  const auth = getAuth(app);
+  // Keep the redirect user temporary until the staff endpoint accepts it.
+  // Ordinary page loads must leave an existing account's persistence intact.
+  const auth = googleRedirectPending()
+    ? initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver })
+    : getAuth(app);
   const host = process.env.NEXT_PUBLIC_AUTH_EMULATOR_HOST;
   if (host && app.options.projectId?.startsWith('demo-'))
     connectAuthEmulator(auth, 'http://' + host, { disableWarnings: true });
+  if (tenantId !== undefined) auth.tenantId = tenantId;
   await auth.authStateReady();
-  auth.tenantId = tenantId === undefined ? auth.currentUser?.tenantId ?? null : tenantId;
+  if (tenantId === undefined) auth.tenantId = auth.currentUser?.tenantId ?? null;
   return auth;
 }
 export const loginAuth = (tenantId?: string | null) => (prepared ??= initialize(tenantId));
@@ -40,14 +47,19 @@ export async function beginLogin(tenantId: string | null) {
   await setPersistence(auth, inMemoryPersistence);
   return auth;
 }
-export async function signInWithGoogle(auth: Auth, provider: AuthProvider) {
-  // Browsers without window.open can still open the popup through an anchor
-  // click. This keeps the popup's opener link intact and avoids Firebase's
-  // cross-site redirect helper, whose iframe storage is partitioned.
-  const restore = installAnchorPopupOpener(window);
-  if (!restore) return signInWithPopup(auth, provider);
+export async function signInWithGoogle(tenantId: string | null, provider: AuthProvider) {
+  const opening = openGoogleTab(window);
+  if (!opening) return signInWithPopup(await beginLogin(tenantId), provider);
+  const tab = await opening;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let restore: (() => void) | undefined;
   try {
+    const auth = await beginLogin(tenantId);
+    const emulator = auth.emulatorConfig;
+    const handler = emulator
+      ? `${emulator.protocol}://${emulator.host}:${emulator.port}/emulator/auth/handler`
+      : `https://${auth.config.authDomain}/__/auth/handler`;
+    restore = installTabOpener(window, tab, handler);
     return await Promise.race([
       signInWithPopup(auth, provider),
       new Promise<never>((_, reject) => {
@@ -60,7 +72,8 @@ export async function signInWithGoogle(auth: Auth, provider: AuthProvider) {
     ]);
   } finally {
     if (timer) clearTimeout(timer);
-    restore();
+    restore?.();
+    tab.close();
   }
 }
 
@@ -72,7 +85,7 @@ export async function beginRedirect(auth: Auth, provider: AuthProvider) {
   try {
     sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
   } catch {
-    // Storage may be unavailable in private or restricted contexts.
+    throw Object.assign(new Error('Sign-in requires browser storage.'), { code: 'auth/web-storage-unsupported' });
   }
   try {
     await signInWithRedirect(auth, provider);
@@ -86,47 +99,29 @@ export async function beginRedirect(auth: Auth, provider: AuthProvider) {
   }
 }
 
-async function readRedirect(auth: Auth) {
-  let result: UserCredential | null = null;
-  let failure: unknown;
+async function readRedirect(tenantId: string | null) {
   try {
-    result = await getRedirectResult(auth);
-  } catch (e) {
-    failure = e;
+    const auth = await loginAuth(tenantId);
+    const result = await getRedirectResult(auth);
+    if (!result?.user) throw Object.assign(new Error('Missing redirect result.'), { code: 'auth/redirect-failed' });
+    return result;
+  } finally {
+    try { sessionStorage.removeItem(REDIRECT_PENDING_KEY); } catch { /* Storage was disabled during sign-in. */ }
   }
-  let pending = false;
-  try {
-    pending = sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
-    sessionStorage.removeItem(REDIRECT_PENDING_KEY);
-  } catch {
-    // Storage may be unavailable; fall through to the normal result.
-  }
-  if (failure) throw failure;
-  if (result?.user) return result;
-  if (pending) {
-    throw Object.assign(
-      new Error('Google sign-in did not complete in this browser. Allow popups for this site and try again.'),
-      { code: 'auth/redirect-failed' },
-    );
-  }
-  return result;
 }
 
-const redirectResults = new Map<string, Promise<UserCredential | null>>();
+const redirectResults = new Map<string, Promise<UserCredential>>();
 export function completeRedirect(tenantId: string | null) {
   // React StrictMode may rerun the login effect; share one result read so a
   // pending credential cannot be consumed by a discarded effect run.
+  if (!googleRedirectPending()) return null;
   const key = tenantId ?? '';
   let result = redirectResults.get(key);
   if (!result) {
-    result = (async () => {
-      const auth = await beginLogin(tenantId);
-      return readRedirect(auth);
-    })();
+    result = readRedirect(tenantId);
     redirectResults.set(key, result);
-    void result.catch(() => {
-      if (redirectResults.get(key) === result) redirectResults.delete(key);
-    });
+    const release = () => redirectResults.delete(key);
+    void result.then(release, release);
   }
   return result;
 }

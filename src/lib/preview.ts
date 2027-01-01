@@ -51,6 +51,7 @@ function makeReading(patientId: string): Reading | null {
       ...(index === 0 ? { gps: { status: 'fix', ageSeconds: 0.2, capturedAt: captured - 200,
         values: { latitude: 24, longitude: 85 } } } : {}),
       ...(index === 0 ? {
+        bp: { status: 'Preview measurement', ageSeconds: 0.2, values: { systolic_mmhg: 116, diastolic_mmhg: 76 } },
         weight: { status: 'Preview measurement', ageSeconds: 0.2, values: { weight: 68 } },
         height: { status: 'Preview measurement', ageSeconds: 0.2, values: { height: 1700 } },
       } : {}),

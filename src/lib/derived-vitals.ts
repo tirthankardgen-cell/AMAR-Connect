@@ -1,6 +1,9 @@
-import { finite, type Reading, type StoredDerivedVitals, type Waveform } from './model.ts';
+import { finite, type Reading, type Sensor, type SensorName, type StoredDerivedVitals, type Waveform } from './model.ts';
 
-export type DerivedVitalRow = { key: string; label: string; value: string; unit: string; note: string };
+export type DerivedVitalRow = {
+  key: string; label: string; value: string; unit: string; note: string; reference: string;
+};
+export type BloodPressure = { systolic: number; diastolic: number };
 export type HrvSource = 'ecg' | 'pulse';
 export type HrvMetrics = {
   source: HrvSource;
@@ -18,18 +21,64 @@ export type DerivedVitals = {
   bmi: number | null;
   bmiCategory: string | null;
   bsaM2: number | null;
+  pulseIntervalMs: number | null;
+  pulsePressure: number | null;
+  meanArterialPressure: number | null;
+  shockIndex: number | null;
   hrv: HrvMetrics | null;
 };
-export type DerivedFreshness = { weight?: boolean; height?: boolean; ecg?: boolean; pulse?: boolean };
+export type DerivedFreshness = Partial<Record<SensorName, boolean>>;
 
-export const DERIVED_VITALS_SCHEMA_VERSION = 1;
-export const DERIVED_VITALS_FORMULA_VERSION = 1;
+export const DERIVED_VITALS_SCHEMA_VERSION = 2;
+export const DERIVED_VITALS_FORMULA_VERSION = 2;
 export const HRV_WINDOW_SECONDS = 8;
 export const MIN_HRV_INTERVALS = 5;
 const MIN_SIGNAL_QUALITY = 50;
 
 const unitKey = (unit: string | undefined, fallback: string) =>
   (unit ?? fallback).trim().toLowerCase().replace(/\./g, '').replace(/\s+/g, '');
+
+// Capture-time validity is independent of how long ago the record was uploaded.
+const invalidStatus = /invalid|stale|disconnected|disabled|poor|unreliable|noisy|weak|unstable|error|failed|not fitted|not sampled|waiting|needs |collecting|no data|no signal|lost|raw|bench|uncalibrated|lead off|unavailable/i;
+export function usableSource(sensor: Sensor, maxAge = 3) {
+  const quality = sensor.values.quality_percent;
+  return (sensor.ageSeconds === null || sensor.ageSeconds <= maxAge) &&
+    (sensor.status === 'Status unavailable' || !invalidStatus.test(sensor.status.replaceAll('_', ' '))) &&
+    (quality === undefined || (typeof quality === 'number' && quality >= MIN_SIGNAL_QUALITY && quality <= 100));
+}
+
+// Accept one complete cuff pair. Never infer BP from a barometer, raw cuff
+// counts, ECG, optical signal or two different sensor groups.
+export const cuffNames = ['bp', 'blood_pressure', 'pressure'] as const;
+export function cuffReading(reading: Reading, freshness?: DerivedFreshness) {
+  for (const name of cuffNames) {
+    const sensor = reading.sensors[name];
+    if (!sensor) continue;
+    const v = sensor.values;
+    const keys = [
+      ['systolic_mmhg', 'diastolic_mmhg'], ['sbp_mmhg', 'dbp_mmhg'], ['systolic', 'diastolic'],
+    ].find(([s, d]) => s in v || d in v);
+    if (!keys) continue;
+    const [s, d] = keys;
+    const fallback = s.endsWith('_mmhg') ? 'mmhg' : '';
+    const units = [reading.units?.[name], reading.units?.[s], reading.units?.[d]].filter(u => u !== undefined);
+    const mmHg = units.length ? units.every(u => unitKey(u, '') === 'mmhg') : !!fallback;
+    const systolic = finite(v[s]), diastolic = finite(v[d]);
+    const pair: BloodPressure | null = freshness?.[name] !== false && usableSource(sensor) && mmHg &&
+      systolic !== null && diastolic !== null && systolic > diastolic && diastolic > 0 && systolic <= 400
+      ? { systolic, diastolic } : null;
+    return { name, sensor, pair };
+  }
+  return null;
+}
+
+function opticalRate(reading: Reading, freshness?: DerivedFreshness) {
+  const sensor = reading.sensors.pulse;
+  if (freshness?.pulse === false || !sensor || !usableSource(sensor) ||
+      unitKey(reading.units?.heart_rate_bpm, 'bpm') !== 'bpm') return null;
+  const bpm = finite(sensor.values.heart_rate_bpm);
+  return bpm !== null && bpm >= 20 && bpm <= 300 ? bpm : null;
+}
 
 function kilograms(value: number | null, unit: string | undefined): number | null {
   if (value === null || !Number.isFinite(value) || value <= 0) return null;
@@ -222,8 +271,8 @@ function hrvFromPeaks(
 
 function waveformHrv(reading: Reading, source: HrvSource): HrvMetrics | null {
   const sensor = reading.sensors[source];
-  const quality = finite(sensor?.values.quality_percent);
-  if (quality !== null && quality < MIN_SIGNAL_QUALITY) return null;
+  if (!sensor || !usableSource(sensor) || finite(sensor.values.quality_percent) === null ||
+      (source === 'ecg' && reading.ecgEnabled === false)) return null;
   const sensorRate = finite(sensor?.values.heart_rate_bpm);
   if (source === 'ecg') {
     const series = longestSegment(reading.waveforms.ecg, 0.12);
@@ -239,6 +288,10 @@ function storedHrv(reading: Reading, freshness?: DerivedFreshness): HrvMetrics |
   const stored = reading.derivedVitals;
   if (!stored || (stored.hrv_source !== 'ecg' && stored.hrv_source !== 'pulse')) return null;
   if (freshness?.[stored.hrv_source] === false) return null;
+  const sensor = reading.sensors[stored.hrv_source];
+  if ((sensor && !usableSource(sensor)) || reading.waveforms[stored.hrv_source]?.clear ||
+      (stored.hrv_source === 'ecg' && reading.ecgEnabled === false) ||
+      (stored.hrv_window_seconds != null && stored.hrv_window_seconds !== HRV_WINDOW_SECONDS)) return null;
   const rmssdMs = finite(stored.hrv_rmssd_ms), sdnnMs = finite(stored.hrv_sdnn_ms);
   const stressScore = finite(stored.stress_score);
   const intervals = finite(stored.hrv_intervals);
@@ -262,16 +315,17 @@ export function deriveVitals(
   age: number | null,
   freshness?: DerivedFreshness,
 ): DerivedVitals {
-  const weightKg = freshness?.weight === false
-    ? null : kilograms(finite(reading.sensors.weight?.values.weight), reading.units?.weight ?? 'kg');
-  const heightM = freshness?.height === false
-    ? null : metres(finite(reading.sensors.height?.values.height), reading.units?.height ?? 'mm');
+  const { weight, height, pulse } = reading.sensors;
+  const weightKg = freshness?.weight === false || !weight || !usableSource(weight)
+    ? null : kilograms(finite(weight.values.weight), reading.units?.weight);
+  const heightM = freshness?.height === false || !height || !usableSource(height)
+    ? null : metres(finite(height.values.height), reading.units?.height);
   let bmi = weightKg !== null && heightM !== null ? weightKg / (heightM * heightM) : null;
   let bsaM2 = weightKg !== null && heightM !== null ? Math.sqrt((heightM * 100 * weightKg) / 3600) : null;
   if (!Number.isFinite(bmi)) bmi = null;
   if (!Number.isFinite(bsaM2)) bsaM2 = null;
   const stored = reading.derivedVitals;
-  const storedInputsAllowed = freshness?.weight !== false && freshness?.height !== false;
+  const storedInputsAllowed = !weight && !height && freshness?.weight !== false && freshness?.height !== false;
   if (bmi === null && storedInputsAllowed) {
     const value = finite(stored?.bmi_kg_m2);
     if (value !== null && value > 0 && value <= 500) bmi = value;
@@ -280,16 +334,37 @@ export function deriveVitals(
     const value = finite(stored?.bsa_m2);
     if (value !== null && value > 0 && value <= 10) bsaM2 = value;
   }
-  // Prefer a stored derived result for the same capture; otherwise compute it
-  // from the fresh eight-second traces. Stored data never overrides raw inputs.
+  const rate = opticalRate(reading, freshness);
+  const cuff = cuffReading(reading, freshness);
+  const bp = cuff?.pair;
+  const canReadStoredPulse = !pulse && freshness?.pulse !== false;
+  const canReadStoredBp = cuffNames.every(name => !reading.sensors[name] && freshness?.[name] !== false);
+  const pulseIntervalMs = rate !== null ? 60_000 / rate
+    : canReadStoredPulse ? finite(stored?.pulse_interval_ms) : null;
+  const pulsePressure = bp ? bp.systolic - bp.diastolic
+    : canReadStoredBp ? finite(stored?.pulse_pressure_mmhg) : null;
+  const meanArterialPressure = bp ? (bp.systolic + 2 * bp.diastolic) / 3
+    : canReadStoredBp ? finite(stored?.mean_arterial_pressure_mmhg) : null;
+  const simultaneous = cuff?.sensor.capturedAt == null || pulse?.capturedAt == null ||
+    Math.abs(cuff.sensor.capturedAt - pulse.capturedAt) <= 3000;
+  const shockIndex = rate !== null && bp && simultaneous ? rate / bp.systolic
+    : canReadStoredPulse && canReadStoredBp ? finite(stored?.shock_index) : null;
+
   let hrv = storedHrv(reading, freshness);
   if (!hrv && freshness?.ecg !== false) hrv = waveformHrv(reading, 'ecg');
   if (!hrv && freshness?.pulse !== false) hrv = waveformHrv(reading, 'pulse');
   return {
     weightKg, heightM, bmi,
     bmiCategory: bmi !== null ? adultBmiCategory(bmi, age) : null,
-    bsaM2, hrv,
+    bsaM2, pulseIntervalMs, pulsePressure, meanArterialPressure, shockIndex, hrv,
   };
+}
+
+// References are general comparisons for adults at rest. They never assign
+// diagnoses, trigger alerts or set targets for an individual patient.
+export function adultReference(age: number | null, range: string) {
+  if (age === null || !Number.isFinite(age)) return 'Age needed for comparison';
+  return age < 18 ? 'Varies with age in children' : range;
 }
 
 export function derivedVitalRows(
@@ -297,37 +372,35 @@ export function derivedVitalRows(
   age: number | null,
   freshness?: DerivedFreshness,
 ): DerivedVitalRow[] {
-  const derived = deriveVitals(reading, age, freshness), rows: DerivedVitalRow[] = [];
-  if (derived.bmi !== null) rows.push({
-    key: 'bmi', label: 'Body mass index (derived)', value: derived.bmi.toFixed(1), unit: 'kg/m²',
-    note: derived.bmiCategory ? 'WHO adult reference: ' + derived.bmiCategory
-      : age === null ? 'Adult category needs recorded age' : age < 18 ? 'Adult category not applied under 18'
-      : 'Reference classification unavailable',
-  });
-  if (derived.bsaM2 !== null) rows.push({
-    key: 'bsa', label: 'Body surface area (Mosteller, derived)', value: derived.bsaM2.toFixed(2), unit: 'm²',
-    note: 'Mosteller estimate',
-  });
-  if (derived.hrv) {
-    const optical = derived.hrv.source === 'pulse';
-    const source = optical ? '8 s optical pulse' : '8 s ECG';
-    const intervalName = optical ? 'pulse intervals' : 'RR intervals';
-    const storedNote = derived.hrv.fromStored ? ' · stored derived' : '';
-    rows.push({
-      key: 'hrv_rmssd', label: 'Short-term HRV (RMSSD, 8 s, derived)',
-      value: derived.hrv.rmssdMs.toFixed(0), unit: 'ms',
-      note: `${source} beat-to-beat · ${derived.hrv.intervals} ${intervalName}${storedNote} · screening only`,
-    });
-    rows.push({
-      key: 'hrv_sdnn', label: 'Short-term HRV (SDNN, 8 s, derived)',
-      value: derived.hrv.sdnnMs.toFixed(0), unit: 'ms',
-      note: `${source} short window · not a clinical HRV report`,
-    });
-    rows.push({
-      key: 'stress', label: 'Estimated stress level (screening heuristic, derived)',
-      value: String(derived.hrv.stressScore), unit: '/ 100',
-      note: `${derived.hrv.stressCategory} · relative ${optical ? 'pulse' : 'ECG'} variability heuristic${storedNote} · not a diagnosis`,
-    });
+  return calculatedRows(deriveVitals(reading, age, freshness), age);
+}
+
+export function calculatedRows(d: DerivedVitals, age: number | null) {
+  const rows: DerivedVitalRow[] = [];
+  const add = (key: string, label: string, value: string, unit: string, note: string, reference: string) =>
+    rows.push({ key, label, value, unit, note, reference });
+  if (d.bmi !== null) add('bmi', 'Body mass index (BMI)', d.bmi.toFixed(1), 'kg/m²',
+    'Weight relative to height', adultReference(age, '18.5 to under 25 kg/m²'));
+  if (d.bsaM2 !== null) add('bsa', 'Body surface area', d.bsaM2.toFixed(2), 'm²',
+    'Estimated from height and weight', 'Depends on body size');
+  if (d.pulsePressure !== null) add('pulse_pressure', 'Pulse pressure', String(Math.round(d.pulsePressure * 10) / 10), 'mmHg',
+    'Top minus bottom BP number', adultReference(age, 'About 40 mmHg'));
+  if (d.meanArterialPressure !== null) add('map', 'Average blood pressure', d.meanArterialPressure.toFixed(1), 'mmHg',
+    'Estimated over one heartbeat (MAP)', adultReference(age, 'About 70–100 mmHg'));
+  if (d.pulseIntervalMs !== null) add('pulse_interval', 'Time between pulses', (d.pulseIntervalMs / 1000).toFixed(2), 'seconds',
+    'Average from finger pulse rate', adultReference(age, '0.60–1 second at rest'));
+  if (d.shockIndex !== null) add('shock_index', 'Pulse-to-pressure ratio', d.shockIndex.toFixed(2), '',
+    'Pulse rate divided by top BP number', adultReference(age, 'Often 0.5–0.7 at rest'));
+  if (d.hrv) {
+    const h = d.hrv, optical = h.source === 'pulse';
+    const source = optical ? 'finger pulse' : 'ECG';
+    const reference = 'No standard 8-second range';
+    add('hrv_rmssd', 'Beat-to-beat change', h.rmssdMs.toFixed(0), 'ms',
+      `RMSSD from 8 seconds of ${source}`, reference);
+    add('hrv_sdnn', 'Spread in beat timing', h.sdnnMs.toFixed(0), 'ms',
+      `SDNN from 8 seconds of ${source}`, reference);
+    add('stress', 'Experimental stress score', String(h.stressScore), '/ 100',
+      `Based only on ${source} timing`, 'No validated medical range');
   }
   return rows;
 }
@@ -340,15 +413,17 @@ export function storedDerivedVitals(
     schema_version: DERIVED_VITALS_SCHEMA_VERSION,
     formula_version: DERIVED_VITALS_FORMULA_VERSION,
   };
-  let present = false;
   if (derived.bmi !== null) {
     stored.bmi_kg_m2 = Math.round(derived.bmi * 100) / 100;
-    present = true;
   }
   if (derived.bsaM2 !== null) {
     stored.bsa_m2 = Math.round(derived.bsaM2 * 100) / 100;
-    present = true;
   }
+  if (derived.pulseIntervalMs !== null) stored.pulse_interval_ms = Math.round(derived.pulseIntervalMs);
+  if (derived.pulsePressure !== null) stored.pulse_pressure_mmhg = Math.round(derived.pulsePressure * 10) / 10;
+  if (derived.meanArterialPressure !== null)
+    stored.mean_arterial_pressure_mmhg = Math.round(derived.meanArterialPressure * 10) / 10;
+  if (derived.shockIndex !== null) stored.shock_index = Math.round(derived.shockIndex * 100) / 100;
   if (derived.hrv) {
     stored.hrv_rmssd_ms = Math.round(derived.hrv.rmssdMs * 10) / 10;
     stored.hrv_sdnn_ms = Math.round(derived.hrv.sdnnMs * 10) / 10;
@@ -358,7 +433,6 @@ export function storedDerivedVitals(
     stored.stress_score = derived.hrv.stressScore;
     stored.stress_category = derived.hrv.stressCategory;
     stored.hrv_window_seconds = HRV_WINDOW_SECONDS;
-    present = true;
   }
-  return present ? stored : null;
+  return Object.keys(stored).length > 2 ? stored : null;
 }

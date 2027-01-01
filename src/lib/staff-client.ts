@@ -1,16 +1,29 @@
+import { googleRedirectPending } from './login-errors';
+
 const sessionUrl = '/api/staff/session';
 // This hint contains no identity or token. Firebase owns persistence and token refresh.
 const remembered = 'amar.staff.signed-in';
-export async function rememberStaff() {
-  await (await import('./staff-auth')).rememberLogin();
-  localStorage.setItem(remembered, 'yes');
+export async function rememberStaff(uid: string) {
+  // A successful provider login alone does not prove this browser accepted
+  // the HttpOnly cookie. Verify it before navigating away from the form.
+  const confirmation = await fetch(sessionUrl, { cache: 'no-store', credentials: 'same-origin' });
+  if (confirmation.status === 401)
+    throw Object.assign(new Error('Staff cookies unavailable.'), { code: 'auth/cookies-blocked' });
+  if (!confirmation.ok || (await confirmation.json()).staff?.uid !== uid)
+    throw Error('Could not confirm your staff session. Please sign in again.');
+  try {
+    await (await import('./staff-auth')).rememberLogin();
+    localStorage.setItem(remembered, 'yes');
+  } catch {
+    // Restricted browsers can still use the current verified server session.
+  }
 }
 function serialized<T>(action: () => Promise<T>) {
   return navigator.locks ? navigator.locks.request('amar.staff.session', action) : action();
 }
 export async function signOutStaff() {
   await serialized(async () => {
-    localStorage.removeItem(remembered);
+    try { localStorage.removeItem(remembered); } catch { /* Storage can be disabled. */ }
     await (await import('./staff-auth')).forgetLogin();
     await staffRequest(sessionUrl, undefined, 'DELETE');
     if (typeof BroadcastChannel !== 'undefined') {
@@ -21,7 +34,12 @@ export async function signOutStaff() {
   });
 }
 export async function restoreStaff() {
-  if (!localStorage.getItem(remembered)) return false;
+  if (googleRedirectPending()) return false;
+  try {
+    if (!localStorage.getItem(remembered)) return false;
+  } catch {
+    return false;
+  }
   return serialized(async () => {
     if (!localStorage.getItem(remembered)) return false;
     const existing = await fetch(sessionUrl, { cache: 'no-store' });

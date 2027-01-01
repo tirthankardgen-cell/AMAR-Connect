@@ -14,6 +14,10 @@ const config: NextConfig = {
   async headers() {
     return [
       {
+        source: '/login',
+        headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }],
+      },
+      {
         source: '/:area(dashboard|patients|login)/:path*',
         headers: [
           { key: 'Cache-Control', value: 'private, no-store, max-age=0' },

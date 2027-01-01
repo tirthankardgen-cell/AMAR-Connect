@@ -4,7 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { previewReport } from '@/lib/use-patients';
-import type { PatientReport, ReportScope } from '@/lib/patient-history';
+import type { ReportScope } from '@/lib/patient-history';
+import { reportForScope, type VitalReport } from '@/lib/vital-signs';
 import { AlertTriangle, Download, LoaderCircle, Pencil, Trash2, X } from 'lucide-react';
 import { PATIENT_SEXES } from '@/lib/patient-profile';
 import { friendly, staffRequest, uploadPatientImage } from '@/lib/staff-client';
@@ -41,8 +42,9 @@ export function ReportDownload({ patient, compact = false, canExport = true }: {
     setBusy(scope);
     setError('');
     try {
-      const report = preview ? previewReport(patient.id)?.report :
-        await staffRequest<PatientReport>('/api/staff/patients/' + encodeURIComponent(patient.id), {}, 'POST');
+      const demo = preview ? previewReport(patient.id)?.report : null;
+      const report = preview ? (demo && reportForScope(demo, scope)) :
+        await staffRequest<VitalReport>('/api/staff/patients/' + encodeURIComponent(patient.id), { scope });
       if (!report || report.preview !== preview || report.patient.id !== patient.id) throw Error();
       const { downloadReport } = await import('@/lib/patient-pdf');
       await downloadReport(report, scope);
@@ -59,7 +61,7 @@ export function ReportDownload({ patient, compact = false, canExport = true }: {
   if (compact) return <div className="export-control compact" ref={menuRef}>
     <button type="button" className="button" disabled={disabled} aria-haspopup="menu" aria-expanded={menuOpen}
       aria-label={'Choose PDF report for ' + patient.name + ', ' + patient.id}
-      title="Download latest visit or full patient report" onClick={() => setMenuOpen(open => !open)}>
+      title="Download vital signs from the latest visit or all visits" onClick={() => setMenuOpen(open => !open)}>
       {busy ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
       {busy ? 'Preparing…' : 'PDF'}
     </button>
@@ -73,13 +75,13 @@ export function ReportDownload({ patient, compact = false, canExport = true }: {
     <div className="export-buttons">
       <button type="button" className="button" disabled={disabled}
         aria-label={'Download latest report PDF for ' + patient.name + ', ' + patient.id}
-        title="Latest visit with patient profile" onClick={() => void download('latest')}>
+        title="Vital signs from the latest visit with readings" onClick={() => void download('latest')}>
         {busy === 'latest' ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
         {busy === 'latest' ? 'Preparing…' : 'Latest report'}
       </button>
       <button type="button" className="button primary" disabled={disabled}
         aria-label={'Download full report PDF for ' + patient.name + ', ' + patient.id}
-        title="All visits, transcripts, care entries and images" onClick={() => void download('full')}>
+        title="Vital signs from all visits" onClick={() => void download('full')}>
         {busy === 'full' ? <LoaderCircle className="animate-spin" size={16}/> : <Download size={16}/>}
         {busy === 'full' ? 'Preparing…' : 'Full report'}
       </button>

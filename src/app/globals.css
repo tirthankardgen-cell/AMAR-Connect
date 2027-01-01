@@ -115,7 +115,7 @@ small { font-size: 12px }
 .export-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .export-control small { display: block; max-width: 260px; margin-top: 5px; color: var(--muted) }
 .facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); gap: 14px 20px }
-.facts dt,.metric-cards span,.capture-date,.trace-heading span,.trace figcaption,.time-axis,.y-axis,.metadata,.event-id,.section-heading>span { font-size: 12px; color: var(--muted) }
+.facts dt,.capture-date,.trace-heading span,.trace figcaption,.time-axis,.y-axis,.metadata,.event-id,.section-heading>span { font-size: 12px; color: var(--muted) }
 .facts dd { font-size: 14px; font-weight: 600 }
 .facts .wide { grid-column: 1/-1 }
 .facts .wide dd { font-weight: 450 }
@@ -124,12 +124,34 @@ small { font-size: 12px }
 .record-section h2,.record-section>h3,.visit-section h4,.trace-heading strong,.record-actions,.visit-section h4 span { display: flex; align-items: center; gap: 10px }
 .record-section h2 svg,.record-section>h3 svg,.visit-section h4 svg { color: var(--teal) }
 .capture-date { margin-bottom: 15px }
-.metric-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 12px }
-.metric-cards>div { background: var(--subtle); border: 1px solid var(--border); border-radius: 9px; padding: 13px 14px }
-.metric-cards span,.metric-cards strong,.metric-cards small { display: block }
-.metric-cards strong { font: 650 26px/1.35 "Manrope Variable",sans-serif; letter-spacing: -.04em; margin: 6px 0 }
-.metric-cards em { font-size: 12px; font-weight: 550; font-style: normal; color: var(--muted); letter-spacing: 0 }
-.metric-cards small { color: var(--muted); font-size: 11px }
+.vital-summary { margin: 6px 0 22px; container-type: inline-size }
+.vital-results { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; line-height: 1.35; text-align: left; font-variant-numeric: tabular-nums }
+.vital-results + .vital-results { margin-top: 26px }
+.vital-results th,.vital-results td { padding: 12px 16px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere }
+.vital-results thead th { background: var(--tint); color: #095b56; font-size: 14px; font-weight: 750; border: 0 }
+.vital-results thead th:first-child { width: 40%; border-radius: 9px 0 0 9px }
+.vital-results thead th:nth-child(2) { width: 26% }
+.vital-results thead th:last-child { border-radius: 0 9px 9px 0 }
+.vital-results tbody th { font-weight: 700 }
+.vital-results small,.vital-results td span,.vital-results td:last-child,.range-guide { color: var(--muted); font-size: 14px; font-weight: 500 }
+.vital-results small { display: block; margin-top: 3px; font-size: 12.5px }
+.vital-results strong { font-size: 19px; letter-spacing: -.02em; font-weight: 750 }
+.vital-results tbody tr:hover { background: var(--subtle) }
+.range-guide { margin: 14px 0; font-size: 13px }
+.latest + .visit { margin-top: 20px }
+@container (max-width: 560px) {
+  .vital-results { font-size: 14px }
+  .vital-results thead tr,.vital-results tbody tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) }
+  .vital-results thead th:first-child,.vital-results tbody th { grid-column: 1/-1; width: auto; border-bottom: none; padding: 12px 9px 4px }
+  .vital-results tbody th { font-size: 15px }
+  .vital-results thead th:first-child { font-size: 16px; border-radius: 9px 9px 0 0 }
+  .vital-results thead th:nth-child(2) { width: auto; border-radius: 0 0 0 9px }
+  .vital-results thead th:last-child { border-radius: 0 0 9px }
+  .vital-results td,.vital-results thead th { padding: 6px 9px 11px; font-size: 13px }
+  .vital-results strong { font-size: 17px }
+  .vital-results td span,.vital-results td:last-child { font-size: 13px }
+  .vital-results,.vital-results thead,.vital-results tbody { display: block }
+}
 .trace { margin-top: 17px; border: 1px solid var(--border); border-radius: 10px; padding: 14px }
 .trace-heading { margin-bottom: 10px }
 .trace-heading svg { color: #814751 }
@@ -231,8 +253,6 @@ small { font-size: 12px }
   .profile-top { gap: 10px }
   .export-control { margin: 5px 0 0; width: 100% }
   .facts { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .metric-cards { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .metric-cards>div { padding: 10px }
   .record-section { margin-top: 23px }
   .trace { padding: 9px }
   .trace-heading { gap: 5px }
@@ -322,7 +342,7 @@ small { font-size: 12px }
 .staff-tabs button:hover { color: var(--teal); background: var(--tint); }
 .staff-tabs button[aria-pressed="true"] { background: white; }
 .staff-fields input:hover:not(:disabled),.staff-fields select:hover:not(:disabled),.staff-fields textarea:hover:not(:disabled) { border-color: #7e9998; }
-.metric-cards strong,.measurement-table td,.row-time,.capture-date { font-variant-numeric: tabular-nums; }
+.measurement-table td,.row-time,.capture-date { font-variant-numeric: tabular-nums; }
 .patient-row:focus-visible,.patient-tile:focus-visible { outline-offset: -3px; background: var(--tint); }
 @media(max-width:760px){.public-header,.public-footer,.public-hero,.workflow,.public-article {width:calc(100% - 36px)}.public-header {flex-wrap:wrap;padding:15px 0;gap:10px}.public-header nav {order:3;justify-content:space-between;width:100%;gap:9px;font-size:13px}.public-hero {grid-template-columns:1fr;gap:28px;padding-block:40px}.public-hero h1 {max-width:14ch}.workflow>div {grid-template-columns:1fr;gap:22px}.workflow {padding-bottom:42px}.public-footer>div {gap:12px;flex-wrap:wrap}.staff-tabs {max-width:100%}.staff-page {min-width:0}.row-actions {align-items:flex-start}.staff-row summary span {display:block;margin-left:0}}
 
@@ -657,6 +677,8 @@ small { font-size: 12px }
 .overview-links p,.recent time { font-size: 13px; color: var(--muted) }
 .recent { gap: 0 }
 .recent time { margin-left: auto }
+.recent-results { display: flex; flex: 1 1 300px; gap: 5px 18px; flex-wrap: wrap; color: var(--muted); font-size: 13px }
+.recent-results strong { color: var(--teal); white-space: nowrap; font-variant-numeric: tabular-nums }
 .recent .staff-row:hover { color: var(--teal) }
 .login-site,.login-site main { background: #f6fafa }
 .login-site .public-header { border-bottom-color: #e3eceb }

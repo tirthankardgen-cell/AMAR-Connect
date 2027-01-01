@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Google sign-in | AMAR Connect</title>
+  <style>
+    body { font: 1rem/1.6 system-ui, sans-serif; color: #113439; text-align: center; margin: 15vh 1rem }
+  </style>
+</head>
+<body>
+  <img src="/amar-wordmark.png" alt="AMAR" width="145" height="30">
+  <p role="status">Opening Google sign-in…</p>
+  <script>
+    // Give only the originating AMAR page a real tab handle for Firebase.
+    if (window.opener && location.hash) {
+      window.opener.postMessage(location.hash.slice(1), location.origin);
+    } else {
+      document.querySelector('p').textContent = 'Return to AMAR Connect and sign in from a regular browser.';
+    }
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Backfill `derived_vitals` on existing Firestore readings and monitoring/latest
-// documents from each capture's own raw height/weight and eight-second waveforms.
+// documents from each capture's own measurements and eight-second waveforms.
 // Safe to rerun: unchanged documents are skipped. Never logs patient data.
 //
 // Usage (from AMAR-Connect):
@@ -67,7 +67,7 @@ const pending = [];
 
 function plan(patientId, doc, raw) {
   const reading = normalizeReading(patientId, doc.id, raw);
-  if (!reading) return { action: 'skip' };
+  if (!reading) throw new Error('Patient association mismatch');
   const fresh = { ...reading };
   delete fresh.derivedVitals;
   const derived = storedDerivedVitals(fresh);
@@ -86,15 +86,15 @@ function consider(patientId, kind, doc, ref) {
     else if (planned.action === 'current') stats[kind].current++;
     else if (planned.action === 'update') {
       stats[kind].wouldUpdate++;
-      pending.push({ kind, ref, derived: planned.derived, before: planned.before });
+      pending.push({ kind, ref, updateTime: doc.updateTime, derived: planned.derived, before: planned.before });
     }
-  } catch (error) {
+  } catch {
     stats[kind].errors++;
-    console.error(`Could not calculate ${kind} document ${stats[kind].scanned}:`, error instanceof Error ? error.message : error);
+    console.error(`Could not calculate ${kind} document ${stats[kind].scanned}.`);
   }
 }
 
-const patients = await db.collection('patients').get();
+const patients = await db.collection('patients').select().get();
 for (const patient of patients.docs) {
   stats.patients++;
   if (options.only !== 'latest') {
@@ -114,18 +114,20 @@ if (!options.dryRun && options.backup && pending.length) {
     generated_at: new Date().toISOString(),
     project_id: projectId,
     database: options.database,
-    documents: pending.map(item => ({ path: item.ref.path, before: item.before })),
-  }, null, 2));
+    documents: pending.map(item => ({ path: item.ref.path, before: item.before, after: item.derived })),
+  }, null, 2), { flag: 'wx', mode: 0o600 });
 }
 
 if (!options.dryRun) {
   for (const [index, item] of pending.entries()) {
     try {
-      await item.ref.set({ derived_vitals: item.derived }, { merge: true });
+      // Replace just this map, never recreate a deleted capture or apply an
+      // earlier patient's result to a newer monitoring/latest snapshot.
+      await item.ref.update({ derived_vitals: item.derived }, { lastUpdateTime: item.updateTime });
       stats[item.kind].updated++;
-    } catch (error) {
+    } catch {
       stats[item.kind].errors++;
-      console.error(`Could not update ${item.kind} document ${index + 1}:`, error instanceof Error ? error.message : error);
+      console.error(`Could not update ${item.kind} document ${index + 1}. Recheck with --dry-run.`);
     }
   }
 }

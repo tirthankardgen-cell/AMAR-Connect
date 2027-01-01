@@ -14,7 +14,7 @@ import {
   type User,
   type MultiFactorError,
 } from 'firebase/auth';
-import { beginLogin, beginRedirect, completeRedirect, signInWithGoogle } from '@/lib/staff-auth';
+import { beginLogin, beginRedirect, completeRedirect, loginAuth, signInWithGoogle } from '@/lib/staff-auth';
 import { errorCode, googleErrorMessage, shouldUseRedirect } from '@/lib/login-errors';
 import {
   portalNames,
@@ -94,7 +94,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           : !invite && { loginRole: portal }),
         ...profile,
       });
-      await rememberStaff();
+      await rememberStaff(staff.uid);
       setPassword('');
       location.replace(
         staff.status === 'pending' || step === 'request' ? '/dashboard' : destination,
@@ -132,10 +132,16 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
   useEffect(() => {
     // completeRedirect shares one cached promise, so StrictMode effect replay
     // awaits the same pending credential instead of consuming it twice.
+    const redirect = completeRedirect(tenantId);
+    if (!redirect) {
+      // Prepare the SDK before the click without clearing a remembered sign-in.
+      void loginAuth(tenantId).catch(() => {});
+      return;
+    }
     let active = true;
     (async () => {
       try {
-        const result = await completeRedirect(tenantId);
+        const result = await redirect;
         if (!active || !result?.user) return;
         setBusy(true);
         setError('');
@@ -162,9 +168,8 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
     setError('');
     setNote('');
     try {
-      const auth = await beginLogin(tenantId);
       if (step === 'recovery') {
-        await sendPasswordResetEmail(auth, email);
+        await sendPasswordResetEmail(await beginLogin(tenantId), email);
         setNote('Password reset instructions sent if this email is registered.');
         setStep('credentials');
       } else if (step === 'credentials') {
@@ -177,19 +182,22 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           setRole(check.role);
         }
         try {
-            let credential;
+          let credential;
           if (google) {
             const provider = new GoogleAuthProvider();
             provider.setCustomParameters({ prompt: 'select_account' });
             try {
-              credential = await signInWithGoogle(auth, provider);
+              setNote('Choose your Google account in the sign-in window.');
+              credential = await signInWithGoogle(tenantId, provider);
+              setNote('');
             } catch (e) {
               if (!shouldUseRedirect(e)) throw e;
               setNote('Redirecting to Google sign-in…');
-              await beginRedirect(auth, provider);
+              await beginRedirect(await beginLogin(tenantId), provider);
               return;
             }
           } else {
+            const auth = await beginLogin(tenantId);
             credential = creating
               ? await createUserWithEmailAndPassword(auth, email, password)
               : await signInWithEmailAndPassword(auth, email, password);
@@ -203,7 +211,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
           if (errorCode(e) !== 'auth/multi-factor-auth-required') throw e;
           if (!STAFF_PHONE_MFA_ENABLED)
             throw Error('Two-step verification is still active on this identity provider. Contact your administrator.');
-          setFactor({ kind: 'challenge', resolver: getMultiFactorResolver(auth, e as MultiFactorError) });
+          setFactor({ kind: 'challenge', resolver: getMultiFactorResolver(await loginAuth(tenantId), e as MultiFactorError) });
         }
       } else if (step === 'email') {
         if (!user.current) throw Error('Sign in again.');
@@ -216,6 +224,7 @@ export function StaffLogin({ tenantId }: { tenantId: string | null }) {
         await enter(user.current);
       }
     } catch (e) {
+      if (google) setNote('');
       const failure = errorCode(e);
       if (failure.startsWith('auth/')) {
         setError(googleErrorMessage(failure, invite

@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Activity, AudioLines, CalendarDays, ChevronDown, ClipboardList, FileImage, HeartPulse, MapPin, Search, ArrowUpRight, Pencil, UserRound } from 'lucide-react';
 import { useRecord } from '@/lib/use-patients';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
-import { finite, initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
-import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, derivedVitalRows, fahrenheit, hasMeasurements, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
+import { initials, monitoringState, sensorFresh, type Patient, type Reading, type SensorName, type Transcript } from '@/lib/model';
+import { hasTranscriptText, missingTranscript, visitTitle, captureLocation, careMetadata, careTitle, dateLabel, humanize, measurementRows, offsetLabel, operatorLabel, profileFields, type CareEvent, type RecordImage, type Visit } from '@/lib/patient-history';
+import { patientVitals, referenceHeading, vitalReadings, type VitalRow } from '@/lib/vital-signs';
 import { traceGeometry, traceSvg, type TraceKind } from '@/lib/trace';
 import { useCaptureClock } from './workspace-provider';
 import { DataMessage, LoadingPanel, mediaWebpUrl, StatusPill } from './ui';
@@ -52,17 +53,43 @@ function MeasurementTable({ reading }: { reading: Reading }) {
   return rows.length ? <div className="measurement-table"><table><thead><tr><th>Source / field</th><th>Reading</th><th>Quality / source time</th></tr></thead>
       <tbody>{rows.map((row,i) => <tr key={i}><td>{row.label}<small>{row.sensor}</small></td><td>{row.value} {row.unit}</td><td>{row.status}<small>{row.sourceTime}</small></td></tr>)}</tbody></table></div> : <p className="section-empty">No sensor values recorded.</p>;
 }
-function DerivedTable({ reading, age }: { reading: Reading; age: number | null }) {
-  const rows = derivedVitalRows(reading, age);
-  return rows.length ? <div className="measurement-table derived-table"><table><thead><tr><th>Derived calculation</th><th>Value</th><th>Basis</th></tr></thead>
-    <tbody>{rows.map(row => <tr key={row.key}><td>{row.label}</td><td>{row.value} {row.unit}</td><td>{row.note}</td></tr>)}</tbody></table></div> : null;
+function VitalTable({ title, rows, age }: { title: string; rows: VitalRow[]; age: number | null }) {
+  if (!rows.length) return null;
+  return <table className="vital-results" aria-label={title}>
+    <thead><tr><th scope="col">{title}</th><th scope="col">Your result</th><th scope="col">{referenceHeading(age)}</th></tr></thead>
+    <tbody>{rows.map(row => <tr key={row.key}>
+      <th scope="row">{row.label}{row.note && <small>{row.note}</small>}</th>
+      <td><strong>{row.value}</strong>{row.unit && <span>{row.unit === '%' ? '' : ' '}{row.unit}</span>}</td>
+      <td>{row.reference}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+function VitalResults({ reading, age, liveNow }: { reading: Reading; age: number | null; liveNow?: number }) {
+  const { measured, calculated } = useMemo(() => patientVitals(reading, age,
+    liveNow === undefined ? undefined : Object.fromEntries(
+      (['pulse','ecg','mlx','weight','height','bp','blood_pressure','pressure'] as SensorName[])
+        .map(name => [name, sensorFresh(reading, name, liveNow)]))),
+  [reading, age, liveNow]);
+  if (!measured.length && !calculated.length) return <p className="section-empty">No vital signs available for this reading.</p>;
+  return <div className="vital-summary">
+    <VitalTable title="Measured vital signs" rows={measured} age={age}/>
+    <VitalTable title="Calculated results" rows={calculated} age={age}/>
+    {age !== null && age >= 18 && <p className="range-guide">These ranges are general guides for adults at rest. Your own range may differ.</p>}
+  </div>;
+}
+function SourceDetails({ reading }: { reading: Reading }) {
+  return <details className="latest-fields"><summary>Signal quality and original readings</summary>
+    <MeasurementTable reading={reading}/>
+  </details>;
 }
 function CaptureDetails({ reading, age }: { reading: Reading; age: number | null }) {
   const [open, setOpen] = useState(false);
   return <details className="capture" onToggle={event => setOpen(event.currentTarget.open)}><summary><span><strong>{dateLabel(reading.capturedAt)}</strong><small>{operatorLabel(reading.operator)} · {reading.submissionId ?? reading.id}</small></span><ChevronDown size={16}/></summary>
     {open && <><p className="metadata">{[reading.deviceId, reading.recordingMode, reading.radioSession && 'Radio session ' + reading.radioSession,
       reading.sequence != null && 'Sequence ' + reading.sequence, 'Gateway received ' + dateLabel(reading.receivedAt), 'Uploaded ' + dateLabel(reading.uploadedAt)].filter(Boolean).join(' · ')}</p>
-    <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(reading)}</p><MeasurementTable reading={reading}/><DerivedTable reading={reading} age={age}/>
+    <VitalResults reading={reading} age={age}/>
+    <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(reading)}</p>
+    <SourceDetails reading={reading}/>
     {(['ecg','pulse'] as const).filter(k => reading.waveforms[k]).map(k => <Trace key={k} reading={reading} kind={k}/>)}
     </>}
   </details>;
@@ -153,28 +180,13 @@ function TranscriptIndex({ visits, historyHref }: { visits: Visit[]; historyHref
 function LatestCapture({ r, age, historical, historyHref }: { r: Reading; age: number | null; historical: boolean; historyHref: string }) {
   const now = useCaptureClock(r.capturedAt, !historical && r.recordingMode !== 'submitted_snapshot');
   const state = monitoringState(r, now), frozen = historical || state === 'recorded';
-  const derived = derivedVitalRows(r, age, frozen ? undefined : {
-    weight: sensorFresh(r, 'weight', now), height: sensorFresh(r, 'height', now),
-    ecg: sensorFresh(r, 'ecg', now), pulse: sensorFresh(r, 'pulse', now),
-  });
-  const cards: [string, string, string, string][] = [
-    ['Optical heart rate','pulse','heart_rate_bpm','bpm'], ['Estimated SpO₂','pulse','spo2_percent','%'],
-    ['Body temperature','mlx','object_c','°F'], ['ECG-derived heart rate','ecg','heart_rate_bpm','bpm'],
-    ['Candidate ECG rate · unreliable','ecg','candidate_bpm','bpm'], ['Weight','weight','weight',r.units?.weight ?? 'kg'],
-    ['Height','height','height',r.units?.height ?? 'mm'],
-  ];
   return <div className="surface latest"><div className="capture-date"><span>{dateLabel(r.capturedAt)} · {operatorLabel(r.operator)}</span><StatusPill status={historical ? 'recorded' : state}/></div>
+    <VitalResults reading={r} age={age} liveNow={frozen ? undefined : now}/>
     <p className="capture-location"><MapPin size={16}/><strong>Recorded GPS location</strong> {captureLocation(r)}</p>
-    <div className="metric-cards">{cards.filter(([,s,k]) => r.sensors[s] && (k !== 'candidate_bpm' || finite(r.sensors.ecg?.values[k]) !== null)).map(([label,s,k,unit]) => {
-      const sensor = r.sensors[s]!, fresh = frozen || sensorFresh(r, s as SensorName, now);
-      const sample = fresh ? finite(sensor.values[k]) : null;
-      const value = sample !== null && k === 'object_c' ? Math.round(fahrenheit(sample) * 10) / 10 : sample;
-      return <div key={k+s}><span>{label}</span><strong>{value ?? '—'} <em>{unit}</em></strong><small>{fresh ? sensor.status : 'No recent sample'}</small></div>;
-    })}{derived.map(row => <div key={row.key}><span>{row.label}</span><strong>{row.value} <em>{row.unit}</em></strong><small>{row.note}</small></div>)}</div>
     {(frozen || sensorFresh(r, 'ecg', now)) && r.waveforms.ecg && <Trace reading={r} kind="ecg"/>}
     {(frozen || sensorFresh(r, 'pulse', now)) && r.waveforms.pulse && <Trace reading={r} kind="pulse"/>}
     {!frozen && state !== 'monitoring' && <p className="section-empty">This live sample has expired. Its capture-time values are in visit history.</p>}
-    {frozen && <details className="latest-fields" open={cards.some(([,s,k]) => finite(r.sensors[s]?.values[k]) !== null) ? undefined : true}><summary>All captured fields and signal quality</summary><MeasurementTable reading={r}/></details>}
+    {frozen && <SourceDetails reading={r}/>}
     <Link className="text-button" href={historyHref}>View visit history</Link></div>;
 }
 export function PatientDetail({ patientId, edit = false }: { patientId: string; edit?: boolean }) {
@@ -198,7 +210,7 @@ export function PatientDetail({ patientId, edit = false }: { patientId: string; 
   if (source.error) return <DataMessage error={{kind:'unknown',message:source.error}}/>;
   if (!source.data) return <DataMessage missing/>;
   const { report, canExport, canUploadPortrait } = source.data, { patient, visits, profileChanges = [] } = report;
-  const newest = visits.flatMap(v=>v.readings).filter(hasMeasurements).sort((a,b)=>(b.capturedAt??0)-(a.capturedAt??0))[0];
+  const [newest, ...otherReadings] = section === 'overview' ? vitalReadings(report, 'latest') : [];
   return <>
     <PatientHeader patient={patient}>
       <PatientActions key={patient.id} patient={patient} edit={edit} canUploadPortrait={canUploadPortrait}/>
@@ -212,7 +224,10 @@ export function PatientDetail({ patientId, edit = false }: { patientId: string; 
     </details>}
     {section === 'overview' && <section className="record-section"><h2><HeartPulse size={21}/>Latest readings</h2>
       {newest ? <LatestCapture r={newest} age={patient.age} historyHref={sectionHref('history')} historical={newest.recordingMode === 'submitted_snapshot' || newest.id !== 'latest'}/> :
-        <p className="surface section-empty">No sensor measurements recorded.</p>}</section>}
+        <p className="surface section-empty">No vital signs recorded.</p>}
+      {otherReadings.length > 0 && <div className="surface visit"><h3>Other readings from this visit</h3>
+        {otherReadings.map(r => <CaptureDetails key={r.id} reading={r} age={patient.age}/>)}</div>}
+    </section>}
     {section === 'history' && <section className="record-section"><div className="section-heading"><h2><ClipboardList size={21}/>Visit history</h2><span>{visits.length} {visits.length === 1 ? 'visit' : 'visits'}</span></div>
       {visits.map(v => <VisitCard key={JSON.stringify(v.id)} visit={v} age={patient.age} otherHref={sectionHref('transcripts')}/>)}
       {!visits.length && <p className="surface section-empty">No visits recorded yet.</p>}

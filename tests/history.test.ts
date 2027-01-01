@@ -121,7 +121,7 @@ test('derived vitals compute BMI and BSA from the same capture with unit convers
   const rows = derivedVitalRows(r, 30);
   assert.equal(rows.find(row => row.key === 'bmi')?.value, '24.2');
   assert.equal(rows.find(row => row.key === 'bsa')?.value, '1.82');
-  assert.match(rows.find(row => row.key === 'bmi')?.note ?? '', /WHO adult reference: Normal weight/);
+  assert.equal(rows.find(row => row.key === 'bmi')?.reference, '18.5 to under 25 kg/m²');
   const converted = normalizeReading('a','r2',{module3:{
     weight:{value:154.3236,unit:'lb',status:'ready'},
     height:{value:170,unit:'cm',status:'ready'},
@@ -144,8 +144,8 @@ test('derived vitals stay unavailable when inputs are missing or non-positive an
   }})!;
   assert.equal(deriveVitals(child, 12).bmiCategory, null);
   assert.equal(deriveVitals(child, null).bmiCategory, null);
-  assert.equal(derivedVitalRows(child, 12).find(row => row.key === 'bmi')?.note, 'Adult category not applied under 18');
-  assert.equal(derivedVitalRows(child, null).find(row => row.key === 'bmi')?.note, 'Adult category needs recorded age');
+  assert.match(derivedVitalRows(child, 12)[0].reference, /children/);
+  assert.match(derivedVitalRows(child, null)[0].reference, /Age needed/);
   const unsupported = normalizeReading('a','unsupported',{module3:{
     weight:{value:70,unit:'unknown',status:'ready'},
     height:{value:1700,unit:'mm',status:'ready'},
@@ -158,7 +158,7 @@ test('derived vitals stay unavailable when inputs are missing or non-positive an
   assert.equal(deriveVitals(implausible, 30).bmi, null);
   assert.equal(deriveVitals(implausible, 30).bsaM2, null);
 });
-test('report scope keeps only the newest visit for the latest report and all visits for the full report', () => {
+test('reports include only vital signs from the newest measured visit or all measured visits', () => {
   const visits = buildVisits('DEMO-001', previewSessions('DEMO-001'), previewHistory('DEMO-001'), previewReading('DEMO-001'),
     previewTranscripts('DEMO-001'), previewCare('DEMO-001'));
   assert.equal(visits.length, 2);
@@ -166,13 +166,15 @@ test('report scope keeps only the newest visit for the latest report and all vis
     profileChanges: [{ id: 'change', at: 1, operator: null, fields: ['name'] }],
     pastPortraits: [{ url: '/portrait', label: 'Previous portrait', at: null }] };
   const full = reportForScope(report, 'full'), latest = reportForScope(report, 'latest');
-  assert.equal(full, report);
-  assert.equal(latest.visits.length, 1);
-  assert.equal(latest.visits[0].id, visits[0].id);
-  assert.deepEqual(latest.profileChanges, []);
-  assert.deepEqual(latest.pastPortraits, []);
+  assert.equal(full.captures.length, 2);
+  assert.equal(latest.captures.length, 1);
+  assert.equal(latest.captures[0].capturedAt, visits[0].readings[0].capturedAt);
+  assert.deepEqual(Object.keys(full.patient).sort(), ['age', 'displayId', 'id', 'name', 'sex']);
+  for (const exported of [full, latest]) {
+    assert.doesNotMatch(JSON.stringify(exported), /transcript|speaker|history|profileChanges|portrait|device|operator|mobile|care|note text|waveform|gps|pressure_hpa|ambient|battery/i);
+  }
   const rows = derivedVitalRows(previewReading('DEMO-001')!, 32);
-  assert.deepEqual(rows.map(row => row.key), ['bmi', 'bsa', 'hrv_rmssd', 'hrv_sdnn', 'stress']);
+  assert.deepEqual(rows.map(row => row.key), ['bmi', 'bsa', 'pulse_pressure', 'map', 'pulse_interval', 'shock_index', 'hrv_rmssd', 'hrv_sdnn', 'stress']);
 });
 test('short-term HRV and screening stress are derived from the same capture ECG waveform', () => {
   const r = previewReading('DEMO-001')!;
@@ -189,12 +191,12 @@ test('short-term HRV and screening stress are derived from the same capture ECG 
   const rmssd = rows.find(row => row.key === 'hrv_rmssd')!;
   const sdnn = rows.find(row => row.key === 'hrv_sdnn')!;
   const stress = rows.find(row => row.key === 'stress')!;
-  assert.match(rmssd.note, /8 s ECG beat-to-beat · 9 RR intervals · screening only/);
-  assert.match(sdnn.note, /not a clinical HRV report/);
-  assert.match(stress.note, /Low · relative ECG variability heuristic · not a diagnosis/);
+  assert.match(rmssd.note, /RMSSD from 8 seconds of ECG/);
+  assert.match(sdnn.note, /SDNN from 8 seconds of ECG/);
+  assert.match(stress.reference, /No validated medical range/);
   assert.equal(stress.value, '33');
   // No synthetic trace is silently turned into a clinical HRV report when stale.
-  const stale = derivedVitalRows(r, 32, { weight: false, height: false, ecg: false, pulse: false });
+  const stale = derivedVitalRows(r, 32, { weight: false, height: false, ecg: false, pulse: false, bp: false });
   assert.deepEqual(stale, []);
 });
 test('optical pulse waveform provides a labelled fallback source when ECG is unavailable', () => {
@@ -206,8 +208,8 @@ test('optical pulse waveform provides a labelled fallback source when ECG is una
   const rows = derivedVitalRows(pulseOnly, 28);
   const rmssd = rows.find(row => row.key === 'hrv_rmssd')!;
   const stress = rows.find(row => row.key === 'stress')!;
-  assert.match(rmssd.note, /8 s optical pulse beat-to-beat · \d+ pulse intervals · screening only/);
-  assert.match(stress.note, /relative pulse variability heuristic/);
+  assert.match(rmssd.note, /8 seconds of finger pulse/);
+  assert.match(stress.note, /finger pulse timing/);
 });
 test('waveform HRV rejects low signal quality, regular high-rate traces and missing samples', () => {
   const r = previewReading('DEMO-001')!;
@@ -236,8 +238,8 @@ test('waveform HRV rejects low signal quality, regular high-rate traces and miss
   assert.equal(stored.hrv?.stressScore, 46);
   assert.equal(stored.hrv?.stressCategory, 'Moderate');
   const notes = derivedVitalRows(loaded, 30);
-  assert.match(notes.find(row => row.key === 'hrv_rmssd')!.note, /stored derived · screening only/);
-  assert.match(notes.find(row => row.key === 'stress')!.note, /stored derived · not a diagnosis/);
+  assert.equal(notes.find(row => row.key === 'hrv_rmssd')!.value, '41');
+  assert.equal(notes.find(row => row.key === 'stress')!.value, '46');
   assert.equal(deriveVitals(loaded, 30, { ecg: false }).hrv, null, 'a stale stored source is not shown as fresh');
   assert.equal(derivedVitalRows(loaded, 30, { ecg: false }).find(row => row.key === 'stress'), undefined);
 });
@@ -269,8 +271,8 @@ test('stress heuristic maps relative variability monotonically to labelled scree
   assert.equal(stressFromVariability(-1, 800), null);
   assert.equal(stressFromVariability(40, 0), null);
   const stored = storedDerivedVitals(previewReading('DEMO-001')!)!;
-  assert.equal(stored.schema_version, 1);
-  assert.equal(stored.formula_version, 1);
+  assert.equal(stored.schema_version, 2);
+  assert.equal(stored.formula_version, 2);
   assert.equal(stored.hrv_source, 'ecg');
   assert.equal(stored.stress_score, 33);
   assert.equal(stored.bmi_kg_m2, 23.53);

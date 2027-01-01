@@ -6,6 +6,7 @@ import { useDirectory } from '@/lib/use-patients';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { monitoringState, type Patient, type Reading } from '@/lib/model';
 import { dateLabel, hasMeasurements } from '@/lib/patient-history';
+import { patientVitals } from '@/lib/vital-signs';
 import { useCaptureClock, useWorkspace } from './workspace-provider';
 import { ReportDownload } from './patient-admin';
 import { DataMessage, PatientAvatar, StatusPill } from './ui';
@@ -35,6 +36,19 @@ function DirectoryEntry({ patient, latest, grid }: { patient: Patient; latest: R
     </div>
   </div>;
 }
+function RecentResults({ reading, age }: { reading: Reading; age: number | null }) {
+  // Live streams have a short expiry. Their live comparisons belong on the
+  // patient screen, where a clock can clear each stale source independently.
+  if (reading.recordingMode !== 'submitted_snapshot') return null;
+  const { measured, calculated } = patientVitals(reading, age);
+  const summary = [
+    ...measured.filter(row => row.value !== 'Unavailable' && row.key !== 'ecg_candidate').slice(0, 2),
+    ...calculated.slice(0, 2),
+  ];
+  return summary.length ? <div className="recent-results">
+    {summary.map(row => <span key={row.key}>{row.label} <strong>{row.value} {row.unit}</strong></span>)}
+  </div> : null;
+}
 export function RecentMeasurements() {
   const source = useDirectory();
   const rows = (source.data ?? []).filter(row => row.latest?.capturedAt != null)
@@ -50,6 +64,7 @@ export function RecentMeasurements() {
         <div className="identity"><PatientAvatar name={patient.name} photo={patient.photo} size={42}/>
           <div><strong>{patient.name}</strong><small>{patient.displayId ?? patient.id}</small></div>
         </div>
+        {latest && <RecentResults reading={latest} age={patient.age}/>}
         <time>{dateLabel(latest?.capturedAt)}</time><ArrowRight size={16}/>
       </Link>)}
   </section>;

@@ -1,4 +1,4 @@
-export type SensorName = 'pulse' | 'ecg' | 'mlx' | 'dht' | 'bmp' | 'weight' | 'height';
+export type SensorName = 'pulse' | 'ecg' | 'mlx' | 'dht' | 'bmp' | 'weight' | 'height' | 'bp' | 'blood_pressure' | 'pressure';
 export type Values = Record<string, number | string | boolean | null>;
 export type Sensor = { status: string; ageSeconds: number | null; capturedAt?: number | null; values: Values };
 export type Waveform = { times: number[]; values: number[]; unit: string; clear: boolean; status?: string };
@@ -11,6 +11,8 @@ export type Patient = {
 export type StoredDerivedVitals = {
   schema_version?: number; formula_version?: number;
   bmi_kg_m2?: number | null; bsa_m2?: number | null;
+  pulse_interval_ms?: number; pulse_pressure_mmhg?: number;
+  mean_arterial_pressure_mmhg?: number; shock_index?: number;
   hrv_rmssd_ms?: number | null; hrv_sdnn_ms?: number | null; hrv_mean_rate_bpm?: number | null;
   hrv_source?: 'ecg' | 'pulse' | null; hrv_intervals?: number | null; hrv_window_seconds?: number | null;
   stress_score?: number | null; stress_category?: string | null;
@@ -83,6 +85,8 @@ export function normalizeReading(patientId: string, id: string, data: unknown): 
     const state = record(raw);
     if (!Object.keys(state).length) continue;
     const values = scalarValues(record(state.values)), age = finite(state.age_seconds);
+    const unit = text(state.unit) ?? text(values.unit);
+    if (unit && ['weight', 'height', 'bp', 'blood_pressure', 'pressure'].includes(name)) units[name] = unit;
     sensors[name] = { status: text(state.status) ?? 'Status unavailable', capturedAt: timestamp(state.captured_at),
       ageSeconds: age !== null && age >= 0 ? age : null, values };
   }
@@ -92,8 +96,8 @@ export function normalizeReading(patientId: string, id: string, data: unknown): 
     const state = record(module3[name]);
     if (!Object.keys(state).length) continue;
     const { status, unit, observed_at, value, ...metadata } = state;
-    sensors[name] = { status: text(status) ?? 'Status unavailable', ageSeconds: null, capturedAt: timestamp(observed_at),
-      values: { [name]: finite(value), ...scalarValues(metadata) } };
+    sensors[name] = { status: text(status) ?? 'Status unavailable', ageSeconds: finite(metadata.age_seconds), capturedAt: timestamp(observed_at),
+      values: { ...scalarValues(metadata), [name]: finite(value) } };
     units[name] = text(unit) ?? (name === 'weight' ? 'kg' : 'mm');
   }
   const scaleMeta = scalarValues(Object.fromEntries(Object.entries(module3).filter(([key]) => key !== 'weight' && key !== 'height')));
@@ -132,6 +136,14 @@ function normalizeStoredDerived(raw: Record<string, unknown>): StoredDerivedVita
   if (bmi !== null) stored.bmi_kg_m2 = bmi;
   const bsa = numberIn('bsa_m2', 0.01, 10);
   if (bsa !== null) stored.bsa_m2 = bsa;
+  const interval = numberIn('pulse_interval_ms', 200, 3000);
+  if (interval !== null) stored.pulse_interval_ms = interval;
+  const pp = numberIn('pulse_pressure_mmhg', 0.1, 400);
+  if (pp !== null) stored.pulse_pressure_mmhg = pp;
+  const map = numberIn('mean_arterial_pressure_mmhg', 0.1, 400);
+  if (map !== null) stored.mean_arterial_pressure_mmhg = map;
+  const ratio = numberIn('shock_index', 0.01, 30);
+  if (ratio !== null) stored.shock_index = ratio;
   const rmssd = numberIn('hrv_rmssd_ms', 0, 1000);
   if (rmssd !== null) stored.hrv_rmssd_ms = rmssd;
   const sdnn = numberIn('hrv_sdnn_ms', 0, 1000);
@@ -200,8 +212,12 @@ export function metric(reading: Reading | null, sensor: SensorName, field: strin
 }
 export function sensorFresh(reading: Reading | null, sensor: SensorName, now: number): boolean {
   const state = reading?.sensors[sensor];
-  if (!state || monitoringState(reading, now) !== 'monitoring' || state.ageSeconds === null) return false;
-  const age = state.ageSeconds + Math.max(0, now - (reading?.capturedAt ?? now)) / 1000;
+  if (!state || monitoringState(reading, now) !== 'monitoring') return false;
+  const age = Math.max(
+    state.ageSeconds === null ? -Infinity : state.ageSeconds + Math.max(0, now - (reading?.capturedAt ?? now)) / 1000,
+    state.capturedAt == null ? -Infinity : (now - state.capturedAt) / 1000,
+  );
+  if (!Number.isFinite(age) || age < 0) return false;
   return age <= (sensor === 'dht' ? 7 : 3);
 }
 export function displayNumber(value: number | null, decimals = 1): string {
